@@ -84,9 +84,13 @@ reliably or safely interact with the user's interactive desktop. It maps:
 - bounded UI Automation queries/actions when a future owner-installed UIA
   mapper is enabled; the reference helper deliberately does not claim `ui.*`
   merely because a process has Win32 child windows;
-- display capture for an explicitly selected monitor/window; and
-- pointer/keyboard injection through Win32 only within the configured viewer
-  surface.
+- bounded capture of the explicitly selected window through ext; and
+- window-local pointer and keyboard operations through ext, which rejects
+  stale geometry, changes in focus, and unsafe pointer targets.
+
+Cymonkey owns the allowlist, capability decisions, and events. The Go viewer
+uses the selected-window mode of the co-installed media executable, never its
+separate Board display-wide pointer mode.
 
 It must reject secure desktop surfaces (for example UAC credential prompts),
 session-zero targets, protected-content capture failures, cross-integrity

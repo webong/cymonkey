@@ -3,8 +3,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,10 +11,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 type windowsRuntime struct {
 	config   helperConfig
+	viewer   windowBridge
 	mu       sync.Mutex
 	sequence uint64
 	events   []semanticEvent
@@ -56,7 +56,13 @@ type windowsSurface struct {
 	Properties map[string]any `json:"properties"`
 }
 
-func newWindowsRuntime(config helperConfig) *windowsRuntime { return &windowsRuntime{config: config} }
+func newWindowsRuntime(config helperConfig) *windowsRuntime {
+	r := &windowsRuntime{config: config}
+	if policy := config.Viewer; policy != nil && policy.Enabled && (policy.AllowCapture || policy.AllowInput) {
+		r.viewer = findWindowBridge()
+	}
+	return r
+}
 
 func (r *windowsRuntime) handle(request controlRequest) controlResponse {
 	var result any
@@ -88,7 +94,7 @@ func (r *windowsRuntime) handle(request controlRequest) controlResponse {
 func (r *windowsRuntime) hello() map[string]any {
 	runtimes := []string{"windows-app"}
 	drivers := []string{"windows-win32"}
-	if r.config.Viewer != nil && r.config.Viewer.Enabled {
+	if r.canCapture() || r.canInput() {
 		runtimes = append(runtimes, "windows-viewer")
 		drivers = append(drivers, "windows-viewer")
 	}
@@ -113,14 +119,14 @@ func (r *windowsRuntime) capabilities() []capability {
 		app("window.describe", "Describe one attachment-scoped allowlisted window.", "read", "surfaceId"),
 		app("window.activate", "Activate one attachment-scoped allowlisted window.", "write", "surfaceId"),
 	}
-	if policy := r.config.Viewer; policy != nil && policy.Enabled {
+	if r.canCapture() || r.canInput() {
 		viewer := func(name, description, effect string, required ...string) capability {
 			return capability{Name: name, Description: description, Domain: "viewer", Runtime: "windows-viewer", Driver: "windows-viewer", Support: "native", Lifetime: "attachment", Persistence: "ephemeral", Effect: effect, ResourceKinds: []string{"window", "viewport"}, InputSchema: objectSchema(required...)}
 		}
-		if policy.AllowCapture {
+		if r.canCapture() {
 			result = append(result, viewer("display.describe", "Describe an allowlisted viewer surface.", "read", "surfaceId"), viewer("display.capture", "Capture an allowlisted viewer surface.", "read", "surfaceId"))
 		}
-		if policy.AllowInput {
+		if r.canInput() {
 			result = append(result,
 				viewer("pointer.move", "Move the pointer inside an allowlisted viewer surface.", "write", "surfaceId", "x", "y"),
 				viewer("pointer.click", "Click inside an allowlisted viewer surface.", "write", "surfaceId", "x", "y"),
@@ -143,7 +149,7 @@ func (r *windowsRuntime) describe() (any, *controlError) {
 	surfaces := make([]windowsSurface, 0, len(windows)*2)
 	for _, window := range windows {
 		surfaces = append(surfaces, window.appSurface())
-		if r.config.Viewer != nil && r.config.Viewer.Enabled {
+		if r.canCapture() || r.canInput() {
 			surfaces = append(surfaces, window.viewerSurface())
 		}
 	}
@@ -168,6 +174,9 @@ func (r *windowsRuntime) act(raw json.RawMessage) (any, *controlError) {
 			return nativeWindow{}, invalid(err.Error())
 		}
 		window, err := resolveWindow(r.config, prefix, surfaceID)
+		if errors.Is(err, errUnavailable) {
+			return nativeWindow{}, nativeError(err)
+		}
 		if err != nil {
 			return nativeWindow{}, stale(err.Error())
 		}
@@ -217,7 +226,7 @@ func (r *windowsRuntime) act(raw json.RawMessage) (any, *controlError) {
 		if problem != nil {
 			return nil, problem
 		}
-		capture, err := window.capture()
+		capture, err := r.viewer.call(window.target(), windowOperation{Name: "display.capture"})
 		if err != nil {
 			return nil, nativeError(err)
 		}
@@ -238,106 +247,121 @@ func (r *windowsRuntime) act(raw json.RawMessage) (any, *controlError) {
 }
 
 func (r *windowsRuntime) viewerAct(name string, input map[string]json.RawMessage, window nativeWindow) (any, *controlError) {
-	if err := window.activate(); err != nil {
-		return nil, nativeError(err)
-	}
-	readCoordinate := func(name string) (int, error) {
-		var result int
-		raw, ok := input[name]
-		if !ok || json.Unmarshal(raw, &result) != nil {
+	operation := windowOperation{Name: name}
+	readInt := func(name string) (int, error) {
+		var result *int
+		if raw, ok := input[name]; !ok || json.Unmarshal(raw, &result) != nil || result == nil {
 			return 0, fmt.Errorf("%s must be an integer", name)
 		}
-		return result, nil
+		return *result, nil
 	}
-	within := func(x, y int) error { return window.validateLocalPoint(x, y) }
-	surfaceID := window.viewerSurface().ID
+	point := func(xKey, yKey string) (int, int, *controlError) {
+		x, err := readInt(xKey)
+		if err != nil {
+			return 0, 0, invalid(err.Error())
+		}
+		y, err := readInt(yKey)
+		if err != nil {
+			return 0, 0, invalid(err.Error())
+		}
+		if x < 0 || x >= window.bounds.width() || y < 0 || y >= window.bounds.height() {
+			return 0, 0, denied("coordinates exceed viewer surface bounds")
+		}
+		return x, y, nil
+	}
 	switch name {
-	case "pointer.move", "pointer.click", "pointer.scroll":
-		x, xErr := readCoordinate("x")
-		y, yErr := readCoordinate("y")
-		if xErr != nil {
-			return nil, invalid(xErr.Error())
+	case "pointer.move", "pointer.click", "pointer.scroll", "pointer.drag":
+		xKey, yKey := "x", "y"
+		if name == "pointer.drag" {
+			xKey, yKey = "startX", "startY"
 		}
-		if yErr != nil {
-			return nil, invalid(yErr.Error())
+		var problem *controlError
+		operation.X, operation.Y, problem = point(xKey, yKey)
+		if problem != nil {
+			return nil, problem
 		}
-		if err := within(x, y); err != nil {
-			return nil, denied(err.Error())
-		}
-		if err := window.movePointer(x, y); err != nil {
-			return nil, nativeError(err)
-		}
-		if name == "pointer.click" {
-			button := optionalString(input, "button")
-			if err := click(button); err != nil {
-				return nil, invalid(err.Error())
+		switch name {
+		case "pointer.drag":
+			operation.EndX, operation.EndY, problem = point("endX", "endY")
+			if problem != nil {
+				return nil, problem
 			}
-		}
-		if name == "pointer.scroll" {
-			delta, err := readCoordinate("deltaY")
+		case "pointer.click":
+			if raw, ok := input["button"]; ok && json.Unmarshal(raw, &operation.Button) != nil {
+				return nil, invalid("button must be left, right, or middle")
+			}
+			operation.Button = strings.ToLower(strings.TrimSpace(operation.Button))
+			switch operation.Button {
+			case "", "left", "right", "middle":
+			default:
+				return nil, invalid("button must be left, right, or middle")
+			}
+		case "pointer.scroll":
+			delta, err := readInt("deltaY")
 			if err != nil {
 				return nil, invalid(err.Error())
 			}
-			if err := scroll(delta); err != nil {
-				return nil, nativeError(err)
+			// Ext takes wheel detents; the old Win32 viewer took raw wheel units.
+			// Round a nonzero partial detent toward one step in the same direction.
+			if delta < -120_000 || delta > 120_000 {
+				return nil, invalid("deltaY exceeds the wheel limit")
 			}
-		}
-	case "pointer.drag":
-		sx, a := readCoordinate("startX")
-		sy, b := readCoordinate("startY")
-		ex, c := readCoordinate("endX")
-		ey, d := readCoordinate("endY")
-		if a != nil || b != nil || c != nil || d != nil {
-			return nil, invalid("pointer.drag requires integer startX, startY, endX, and endY")
-		}
-		if err := within(sx, sy); err != nil {
-			return nil, denied(err.Error())
-		}
-		if err := within(ex, ey); err != nil {
-			return nil, denied(err.Error())
-		}
-		if err := window.drag(sx, sy, ex, ey); err != nil {
-			return nil, nativeError(err)
+			operation.DeltaY = delta / 120
+			if operation.DeltaY == 0 && delta != 0 {
+				if delta < 0 {
+					operation.DeltaY = -1
+				} else {
+					operation.DeltaY = 1
+				}
+			}
 		}
 	case "keyboard.type":
 		text, err := requiredString(input, "text")
 		if err != nil {
 			return nil, invalid(err.Error())
 		}
-		if max := r.config.Viewer.MaxTextLength; max > 0 && len([]rune(text)) > max {
-			return nil, denied("keyboard text exceeds owner policy")
+		operation.TextLimit = r.config.Viewer.MaxTextLength
+		if operation.TextLimit == 0 {
+			operation.TextLimit = 4096
 		}
-		if err := typeText(text); err != nil {
-			return nil, nativeError(err)
+		if utf8.RuneCountInString(text) > operation.TextLimit {
+			return nil, denied("keyboard text exceeds viewer policy")
 		}
-		details := map[string]any{"text": text}
-		if r.config.Viewer.RedactTypedInput || optionalBool(input, "sensitive") {
-			details["text"] = "***REDACTED***"
-		}
-		r.publish("keyboard.typed", "windows-viewer", "windows-viewer", surfaceID, details)
-		return map[string]bool{"ok": true}, nil
+		operation.Text = text
 	case "keyboard.press":
 		key, err := requiredString(input, "key")
 		if err != nil {
 			return nil, invalid(err.Error())
 		}
-		key = canonicalKey(key)
-		if r.blockedKey(key) {
+		operation.Key = canonicalKey(key)
+		if r.blockedKey(operation.Key) {
 			return nil, denied("key is blocked by viewer policy")
 		}
-		if err := pressKey(key); err != nil {
-			return nil, invalid(err.Error())
-		}
+	default:
+		return nil, invalid("unsupported viewer operation")
 	}
-	r.publish(strings.ReplaceAll(name, ".", ".")+".invoked", "windows-viewer", "windows-viewer", surfaceID, nil)
+	if _, err := r.viewer.call(window.target(), operation); err != nil {
+		return nil, nativeError(err)
+	}
+	event := name + ".invoked"
+	var details map[string]any
+	if name == "keyboard.type" {
+		event = "keyboard.typed"
+		text := operation.Text
+		if r.config.Viewer.RedactTypedInput || optionalBool(input, "sensitive") {
+			text = "***REDACTED***"
+		}
+		details = map[string]any{"text": text}
+	}
+	r.publish(event, "windows-viewer", "windows-viewer", window.viewerSurface().ID, details)
 	return map[string]bool{"ok": true}, nil
 }
 
 func (r *windowsRuntime) canCapture() bool {
-	return r.config.Viewer != nil && r.config.Viewer.Enabled && r.config.Viewer.AllowCapture
+	return r.viewer.path != "" && r.config.Viewer != nil && r.config.Viewer.Enabled && r.config.Viewer.AllowCapture
 }
 func (r *windowsRuntime) canInput() bool {
-	return r.config.Viewer != nil && r.config.Viewer.Enabled && r.config.Viewer.AllowInput
+	return r.viewer.path != "" && r.config.Viewer != nil && r.config.Viewer.Enabled && r.config.Viewer.AllowInput
 }
 func (r *windowsRuntime) blockedKey(key string) bool {
 	for _, blocked := range r.config.Viewer.BlockedKeys {
@@ -420,26 +444,25 @@ func stale(message string) *controlError {
 	return &controlError{Code: "stale_reference", Message: message}
 }
 func nativeError(err error) *controlError {
+	var windowErr windowNativeError
+	if errors.As(err, &windowErr) {
+		switch windowErr {
+		case "stale":
+			return stale("selected window identity or geometry changed")
+		case "denied":
+			return denied("Windows refused access to the selected window")
+		case "not_focused":
+			return denied("selected window does not own focus or the pointer location")
+		case "limit":
+			return denied("window operation exceeded its limits")
+		case "invalid":
+			return invalid("invalid selected-window operation")
+		case "busy", "unavailable":
+			return &controlError{Code: "unavailable", Message: "selected-window operation unavailable"}
+		}
+	}
 	if errors.Is(err, errUnavailable) {
 		return &controlError{Code: "unavailable", Message: "native desktop operation is unavailable"}
 	}
 	return &controlError{Code: "native_failure", Message: "native desktop operation failed"}
-}
-
-type frameCapture struct {
-	Format     string `json:"format"`
-	Width      int    `json:"width"`
-	Height     int    `json:"height"`
-	Base64Data string `json:"base64Data"`
-}
-
-func encodePNG(width, height int, rgba []byte) (frameCapture, error) {
-	if width <= 0 || height <= 0 || len(rgba) != width*height*4 {
-		return frameCapture{}, errors.New("invalid capture dimensions")
-	}
-	var output bytes.Buffer
-	if err := encodeRGBAAsPNG(&output, width, height, rgba); err != nil {
-		return frameCapture{}, err
-	}
-	return frameCapture{Format: "image/png", Width: width, Height: height, Base64Data: base64.StdEncoding.EncodeToString(output.Bytes())}, nil
 }

@@ -17,11 +17,11 @@ live platform acceptance; report that gap before claiming full support.
 | Cymonkey source | Ext destination or existing equivalent | Cymonkey code to retain | State |
 | --- | --- | --- | --- |
 | `res/macos-helper/Sources/CymonkeyMacOSRuntime/{Accessibility,AppleEvents,Viewer,Clipboard,DeviceMedia,DevicePlayback}.swift` | `res/system/capture/{surface,clipboard,audio}/ios` | Semantic app/window capability mapping, configured allowlists, consent decisions, result receipts, and control connection | Audio playback, display/system-audio/microphone capture, clipboard and Apple Event send mechanics consume pinned ext Swift products. Accessibility and viewer still need adaptation. |
-| `res/macos-helper/Sources/MacOSWebViewScripts` | `res/web/ios` (`ExtWebKit` and reviewed script rules) | Approval and Cymonkey surface registration | Existing ext workspace; compare registration lifetime and current-page behavior |
-| `res/windows-helper/Media` and native capture/input in `src/windowshelper` | `res/system/capture/{audio,surface}/windows` | Cymonkey window policy, five-method dispatch, and target-scoped receipts | Media process now consumes `Ext.Audio.Windows`; native window capture/input still need parity and Windows execution tests. |
+| `res/macos-helper/Sources/MacOSWebViewScripts` | `ExtWebKit.AttachedWebView` and profiled userscripts | Approval and Cymonkey surface registration | The installer consumes the released macOS 0.2.0 Swift package for host-owned future-document registration; host scripts survive replacement and removal. |
+| `res/windows-helper/Media`, `res/windows-helper/Surface`, and `src/windowshelper` | `Ext.Audio.Windows` and `Ext.System.Windows` | Cymonkey window discovery/selection, policy, five-method dispatch, and target-scoped receipts | The Go viewer delegates selected-window capture/input to ext surface 0.2.0 via the existing media executable. The in-process adapter supports embedding. Board display-wide pointer is separate. Live Cymonkey Windows validation remains. |
 | `res/windows-helper/WebView2` | `res/web/windows` (`Ext.Web.Windows`) | Approved-action mapping and host-selected profile scope | Wrapper now consumes `Ext.Web.Windows` and retains origin and approval policy; Windows execution tests still required. |
-| `res/ios-helper` WebView/scripts/cookies and device capture/playback | `res/web/ios` (`ExtWeb`, `ExtWebKit`) and `res/system/capture/{surface,audio}/ios` | Cymonkey `hello/capabilities/describe/act/events`, surface IDs, approval callback, and transport | Playback and in-app ReplayKit capture consume pinned ext iOS products; WebView, userscript, cookie, and broadcast-extension integration still need parity work. |
-| `res/android-helper` WebView/userscripts and device capture/playback | `res/web/android` and `res/system/capture/{surface,audio}/android` | Cymonkey runtime protocol, approved-action routing, surface IDs, and transport | Projection and playback delegate to the checksum-pinned Ext Android 0.2.0 AAR. Ext's `BrowserWorkspace` currently creates/owns a new WebView, while Cymonkey must attach to a host-owned WebView; its userscript profile is narrower as well. An attachable ext primitive and parity work are needed before swapping WebView code. The embedding app must supply the AAR at runtime. |
+| `res/ios-helper` WebView/scripts/cookies and device capture/playback | `ExtWebKit.AttachedWebView` and ext iOS audio/system | Cymonkey `hello/capabilities/describe/act/events`, surface IDs, approval callback, and transport | Current-page script execution and selected-store cookie reads consume ext iOS 0.4.0; future-document registration and broadcast-extension integration remain. |
+| `res/android-helper` WebView/userscripts and device capture/playback | `AttachedWebView` and ext Android media | Cymonkey runtime protocol, approved-action routing, surface IDs, and transport | Current-page execution, cookie access, projection and playback consume the checksum-pinned ext Android 0.3.0 AAR. Cymonkey's deferred all-frame document-end/idle path remains separate because ext advertises only native document-start profiles. The embedding app supplies the AAR at runtime. |
 | `res/browser-helper/src/{extension-manager,userscripts,runtime,tabs}.ts` | Existing `pkg/ext-web/{native,userscripts,workspace}` APIs | Cymonkey augmentation ownership, approval, target selection, and audit | Generic extension management and userscript manager exports removed; tab messaging, scoped storage, script registration, and network-rule ownership consume ext-web. |
 | `res/browser-helper/src/{page-bridge,sandbox-channel,sandbox-storage}.ts` | Existing `pkg/ext-web/bridge` plus any generic storage shim that proves reusable | Cymonkey page-global vocabulary and page-safe action filtering | Page messaging and sandbox MessagePort handshake delegate to ext-web's bounded bridge. Cymonkey retains page-safe action filtering and augmentation/package context validation. Ephemeral storage remains to review. |
 | `res/browser-helper/src/{dom-page,media-broker,cookies}.ts` | Ext web/system APIs only where a genuinely equivalent primitive exists | Cymonkey semantic DOM actions and scoped permission/approval flow | Review individually; do not move product behavior on directory-name similarity |
@@ -34,28 +34,37 @@ ext browser primitive.
 
 ## Remaining adapter prerequisites
 
-- Android: ext's `BrowserWorkspace` constructs and destroys its own `WebView`
-  and installs its own clients. Cymonkey receives a host-owned `WebView` and
-  must preserve the host's clients and navigation lifecycle. Ext needs an
-  attachable script/cookie primitive before this helper can delegate those
-  mechanics. Ext's userscript profile is document-start-only, while Cymonkey's
-  approved importer also supports document-end/idle, include/exclude rules,
-  and main-frame scripts; those semantics must be reconciled.
-- iOS/macOS WebKit: ext's `BrowserWorkspace` likewise owns a new `WKWebView`.
-  Cymonkey attaches to an existing `WKWebView` or its content controller. Do
-  not replace a caller-owned view or its delegate to make the API fit.
+- Android: ext's attached-view API now owns current-page evaluation and cookie
+  access. Cymonkey's existing all-frame document-end/idle implementation
+  defers execution from the native document-start hook; it cannot be described
+  as ext's document-end/idle profile. A profile-level cutover needs the exact
+  approved timing semantics and an Android host test.
+- iOS/macOS WebKit: macOS future-document scripts now use ext's attached-view
+  profile API with an exclusive content controller. iOS still applies scripts
+  on navigation completion; mapping its registration lifetime to ext's
+  future-document API requires an explicit exclusive-controller host contract.
 - macOS viewer/Accessibility: ext models opaque window and UI-element
   snapshots with main-actor, revalidated actions. Cymonkey's viewer holds
   different IDs and capture receipts, and exposes synchronous capture. It
   needs a deliberate snapshot/receipt mapping and async boundary first.
-- Windows pointer/capture: ext exposes these primitives through Go, while the
-  Cymonkey media process and pointer session are C#. A .NET binding or an
-  explicit process boundary is needed before removing that code.
+- Windows pointer/capture: validate the co-installed Go viewer and media
+  executable on an interactive Windows desktop. The display-wide pointer
+  process retains its own scope, not a fallback for selected-window input.
 
-The same test applies outside `res/*-helper`: `src/board` should use ext's
-`res/system` for media, clipboard, capture, storage, and host observation where
-the ext implementation meets Board's grant and evidence requirements. Board's
-provider/session grants and Cymonkey domain adaptation stay here.
+## Legacy ext Go dependencies
+
+The `res/` paths below are upstream ext module paths, not Cymonkey's own
+`res/*-helper` directories. The selected-window viewer adds none of them.
+
+| Pinned module | Current upstream home | Cymonkey migration |
+| --- | --- | --- |
+| `ext/res/int` and companion `ext/pkg/ext-go/inference` | [`ext/src/ctn`](https://github.com/webong/ext/tree/src/ctn/v0.1.0/src/ctn), including `contract/inference`, `contract/realtime`, and `inference` | Port Console's guest host and adapter fixtures with the engine upgrade. The published CTN module requires engine 0.5.0, where the host APIs used by the current engine 0.4.0 consumers moved. |
+| `ext/res/system` | [`ext/src/ctx/system`](https://github.com/webong/ext/tree/main/src/ctx/system) and native packages | Port Board clipboard/storage and Console media to CTX contracts; keep provider/session grants in Cymonkey. Validate backend and receipt parity before retiring the old pin. |
+| `ext/res/web/host` | [`ext/src/ctx/web`](https://github.com/webong/ext/tree/main/src/ctx/web) | Port browser artifact and wire types alongside the trusted adapter host. Verify installed adapters, cookie reads, and reviewed userscript replay before dropping the old pin. |
+
+These are still actual imports, not just documentation references. Select and
+verify a common CTX/CTN and engine dependency set before switching the root
+module and Jangolova submodule; do not add new consumers of the old modules.
 
 ## Migration order
 
@@ -81,8 +90,6 @@ script registration and `excludeMatches` to ext-web v0.1.1. The network adapter 
 `getDynamicRules` as well as `updateDynamicRules` for rollback on a failed
 ownership save. Its ext-web ownership store is shared across adapter instances.
 
-The current Go host already consumes ext's `res/system` and `res/web/host`,
-but the five named helper packages are not yet thin adapters. The published
-ext platform SDKs and their versions must be selected deliberately by the
-embedding application; a Go module cache path is not a distributable Swift,
-Java, or .NET dependency.
+The published ext platform SDKs and their versions must be selected deliberately
+by the embedding application; a Go module cache path is not a distributable
+Swift, Java, or .NET dependency.

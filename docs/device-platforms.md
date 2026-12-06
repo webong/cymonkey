@@ -39,7 +39,7 @@ and drop old video frames under backpressure. Do not retain unbounded buffers.
   normalization before encoding. Playback requires PCM16 stereo 48 kHz, with a
   250 ms bounded queue. Call lifecycle operations from the host session thread,
   never dispose capture from its sample callback. The ext NuGet package is pinned
-  to 0.1.0 and restored from its SHA-256-verified GitHub release asset.
+  to 0.2.0 and restored from its SHA-256-verified GitHub release asset.
 - iOS: `DeviceCapture` adapts ext's bounded ReplayKit app capture and
   `DevicePlayback` delegates to ext's bounded PCM sink. For cross-app sharing, the host must
   add a Broadcast Upload Extension whose principal class subclasses
@@ -48,7 +48,7 @@ and drop old video frames under backpressure. Do not retain unbounded buffers.
   microphone usage text and configure the app's audio session for playback.
   Stopping/revoking the session must stop capture/broadcast and close the sink.
   No system-wide input injection is advertised.
-- Android: the helper compiles against the SHA-256-verified Ext Android 0.2.0
+- Android: the helper compiles against the SHA-256-verified Ext Android 0.3.0
   AAR; the embedding app must also include that AAR at runtime. Its
   `DeviceProjection` and `DevicePlayback` delegate native capture/playback to
   ext. The Activity requests a **fresh** MediaProjection consent result each

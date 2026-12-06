@@ -49,32 +49,33 @@ sender waits for a reply without granting the event interactive UI access.
 ## App-owned WKWebView scripts
 
 Import the separate `MacOSWebViewScripts` product in an app that owns a
-`WKWebView`. Register approved source on the web view's content controller
-before creating the view or starting navigation:
+`WKWebView`. Create the view with a controller exclusive to it, attach the
+installer, then register approved source before starting navigation:
 
 ```swift
 import MacOSWebViewScripts
 import WebKit
 
 let configuration = WKWebViewConfiguration()
+let webView = WKWebView(frame: .zero, configuration: configuration)
 let installer = MacOSWebViewScriptInstaller(
-    contentController: configuration.userContentController)
+    webView: webView,
+    exclusiveScriptController: configuration.userContentController)
 try installer.installApprovedScript(
     id: "reading-tools", source: reviewedSource,
     allowedOrigins: [URL(string: "https://example.com")!],
     timing: .documentStart)
-let webView = WKWebView(frame: .zero, configuration: configuration)
 ```
 
-The installer uses `WKUserScript` at `.documentStart` or `.documentEnd` and
-checks the page's exact HTTPS origin before executing. It defaults to the main
-frame. The host reviews source and chooses which content controller receives
-the script. A controller shared by multiple web views shares its scripts.
-WebKit has no per-script removal API for `WKUserContentController`, so an
-installed script stays on that controller for future navigations; use a fresh
-controller and web view to retire it. The installer never removes the host's
-other scripts. This is a library for an app-owned web view; the macOS viewer
-executable does not inject into arbitrary apps or Safari.
+The installer uses ext's `AttachedWebView` profiled userscript registration at
+`.documentStart` or `.documentEnd` and checks the page's exact HTTPS origin
+before executing. It defaults to the main frame. The host reviews source,
+timing and frame scope. A shared or mismatched controller is refused because
+WebKit cannot detect all controller sharing. `removeApprovedScript(id:)`
+removes this attachment's future registration while preserving host scripts;
+code already executed in a document cannot be recalled. The installer never
+owns or destroys the host's view. This is a library for an app-owned web view;
+the macOS viewer executable does not inject into arbitrary apps or Safari.
 
 ## Native browser cookies
 

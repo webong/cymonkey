@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version=0.2.0
-expected=9efb738057bd6c88ff3297b57e8a9dc62f6dfb774e1bad852844e1c08dcacf30
+version=0.3.0
+expected=6c0ffc29cad29cd72a12837f7a3aa2fe428a0ae38c84827f720270ad4a72374f
 helper_dir="$(cd "$(dirname "$0")" && pwd)"
 dependency_dir="$helper_dir/.dependencies"
 artifact="$dependency_dir/ext-android-$version.aar"

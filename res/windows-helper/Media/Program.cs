@@ -9,6 +9,13 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args is ["window-surface-v1"]) return WindowSurfaceCommand.Run();
+        if (args is ["window-surface-v1", "probe"])
+        {
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063)) return 2;
+            Console.Write("window-surface-v1");
+            return 0;
+        }
         try
         {
             if (args.Length == 2 && args[0] == "pointer-session") { NativePointer.Session(args[1]); return 0; }

@@ -1,4 +1,5 @@
 import Foundation
+import ExtWebKit
 import WebKit
 
 @MainActor
@@ -6,35 +7,52 @@ public protocol BrowserSurface: AnyObject {
     var currentURL: URL? { get }
     var pageTitle: String? { get }
     func evaluateApprovedScript(_ source: String) async throws -> Bool
-    func allCookies() async -> [HTTPCookie]
+    func allCookies() async throws -> [HTTPCookie]
 }
 
 @MainActor
 public final class WKBrowserSurface: BrowserSurface {
     private weak var webView: WKWebView?
+    private let attachment: AttachedWebView
 
-    public init(_ webView: WKWebView) { self.webView = webView }
+    public init(_ webView: WKWebView) {
+        self.webView = webView
+        self.attachment = AttachedWebView(webView, target: "cymonkey-ios")
+    }
     public var currentURL: URL? { webView?.url }
     public var pageTitle: String? { webView?.title }
 
     public func evaluateApprovedScript(_ source: String) async throws -> Bool {
-        guard let webView else { throw ControlError(code: "stale_reference", message: "web view is gone") }
-        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, Error>) in
-            webView.evaluateJavaScript(source) { result, error in
-                if let error { continuation.resume(throwing: error) }
-                else { continuation.resume(returning: result as? Bool == true) }
+        guard webView != nil else { throw ControlError(code: "stale_reference", message: "web view is gone") }
+        // Ext checks attachment lifetime and navigation. A false guard is a
+        // rejected application, not a successful JavaScript evaluation.
+        let encoded = try JSONSerialization.data(withJSONObject: [source], options: [.withoutEscapingSlashes])
+        guard let array = String(data: encoded, encoding: .utf8) else {
+            throw ControlError(code: "invalid_request", message: "script source is not UTF-8")
+        }
+        let quoted = String(array.dropFirst().dropLast())
+        try await attachment.inject("if ((0, eval)(\(quoted)) !== true) { throw new Error('page changed'); }")
+        return true
+    }
+
+    public func allCookies() async throws -> [HTTPCookie] {
+        guard let url = webView?.url else {
+            throw ControlError(code: "stale_reference", message: "web view has no page")
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            do {
+                try attachment.cookies(for: url.absoluteString) { cookies in
+                    continuation.resume(returning: cookies)
+                }
+            } catch {
+                continuation.resume(throwing: error)
             }
         }
     }
 
-    public func allCookies() async -> [HTTPCookie] {
-        guard let webView else { return [] }
-        return await withCheckedContinuation { continuation in
-            webView.configuration.websiteDataStore.httpCookieStore.getAllCookies {
-                continuation.resume(returning: $0)
-            }
-        }
-    }
+    public func invalidateNavigation() { attachment.invalidateNavigation() }
+
+    public func close() { attachment.close() }
 }
 
 /// A caller-owned, in-process binding. The host authenticates and transports requests.
@@ -64,7 +82,15 @@ public final class IOSWebViewRuntime {
         surfaces[id] = surface
     }
 
-    public func unregister(surfaceID: String) { surfaces.removeValue(forKey: surfaceID) }
+    public func unregister(surfaceID: String) {
+        let surface = surfaces.removeValue(forKey: surfaceID)
+        (surface as? WKBrowserSurface)?.close()
+    }
+
+    /// Forward main-frame navigation starts, including same-URL reloads.
+    public func navigationDidStart(surfaceID: String) {
+        (surfaces[surfaceID] as? WKBrowserSurface)?.invalidateNavigation()
+    }
 
     /// Only the trusted host can provide source. Remote requests refer to a registered ID.
     public func registerApprovedScript(id: String, source: String, allowedOrigins: [URL]) throws {
@@ -185,7 +211,7 @@ public final class IOSWebViewRuntime {
                 throw ControlError(code: "stale_reference", message: "web view navigated during cookie approval")
             }
             let selected = Set(names)
-            let cookies = await surface.allCookies().filter {
+            let cookies = try await surface.allCookies().filter {
                 selected.contains($0.name) && Self.matches($0, url: url)
             }
             guard surface.currentURL == url else {

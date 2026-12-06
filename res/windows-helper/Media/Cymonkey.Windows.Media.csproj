@@ -8,7 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Ext.Audio.Windows" Version="0.1.0" />
+    <PackageReference Include="Ext.Audio.Windows" Version="0.2.0" />
+    <PackageReference Include="Ext.System.Windows" Version="0.2.0" />
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 </Project>

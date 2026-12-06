@@ -7,7 +7,8 @@ its own web views, authenticates requests, and chooses how to transport them.
 The package does not install an app or a Safari extension.
 
 Playback and in-app ReplayKit capture use the pinned ext iOS SDK (`ExtAudio`
-and `ExtSystem`). Cymonkey retains the host-selected media grants, transport
+and `ExtSystem`). The attached `WKWebView` delegates current-page execution and
+selected-view cookie access to `ExtWebKit`. Cymonkey retains the host-selected media grants, transport
 sink, and broadcast-extension permission filter. The app target's capture is
 bounded to one hour, matching the Board channel limit. The ext revision is
 pinned in `Package.resolved`.
@@ -27,7 +28,8 @@ try runtime.registerApprovedScript(
 // Forward an authenticated Cymonkey request from your app's transport:
 let response = await runtime.handle(request)
 
-// From your WKNavigationDelegate after navigation completes:
+// From your WKNavigationDelegate at navigation start and completion:
+runtime.navigationDidStart(surfaceID: "main")
 await runtime.navigationDidFinish(surfaceID: "main")
 ```
 
@@ -53,6 +55,15 @@ in an app and route authenticated requests to `handle`. Safari integration,
 if desired by another product, requires that product's own iOS app containing
 a Safari Web Extension and the user's Safari enablement and site permissions.
 
-Run `swift test --package-path res/ios-helper` on macOS for the protocol and
-policy tests. The package also declares an iOS deployment target; device and
-simulator validation belong to the embedding app.
+The published ext iOS package targets iOS only. Run the package tests with
+Xcode on an iOS Simulator, for example from `res/ios-helper`:
+
+```sh
+xcodebuild test -scheme CymonkeyIOSHelper -destination 'platform=iOS Simulator,name=iPhone 16 Pro'
+```
+
+The host still owns the `WKWebView` and navigation delegate. Future-document
+scripts are not currently registered through ext by this helper: approved
+scripts are applied on the host's navigation-finished callback. Ext's
+document-start/end profile API is available only when the content controller
+is exclusive to that view.

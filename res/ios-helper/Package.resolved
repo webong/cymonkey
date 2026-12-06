@@ -1,12 +1,13 @@
 {
-  "originHash" : "fd3bafac7b02bec0ceafedb5760aa6af45bb831dbfd93916c9d227bf6251cb84",
+  "originHash" : "bac24bc73a3ce24b2e6b69941dd379ed22ce32512fa4144084efa977c16e7ae2",
   "pins" : [
     {
       "identity" : "ext",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/webong/ext.git",
       "state" : {
-        "revision" : "e2a1e6979a809e319cbe32affc15c4cdf434b468"
+        "revision" : "915d890d6ccc95278bc20a5a5b316e818f57ae1d",
+        "version" : "0.4.0"
       }
     }
   ],

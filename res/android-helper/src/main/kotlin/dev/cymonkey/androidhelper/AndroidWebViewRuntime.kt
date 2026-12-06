@@ -43,8 +43,9 @@ class AndroidWebViewRuntime(
 
     fun unregisterSurface(id: String) {
         requireMainThread()
-        surfaces.remove(id)
+        val surface = surfaces.remove(id)
         userScripts.forgetSurface(id)
+        (surface as? WebViewSurface)?.close()
     }
 
     /** The trusted host provides script source; control requests can only name its ID. */
@@ -65,6 +66,7 @@ class AndroidWebViewRuntime(
     /** Call from the host's WebViewClient.onPageStarted for main-frame navigations. */
     fun onNavigationStarted(surfaceId: String) {
         requireMainThread()
+        (surfaces[surfaceId] as? WebViewSurface)?.invalidateNavigation()
         userScripts.onNavigationStarted(surfaceId)
     }
 
@@ -174,9 +176,13 @@ class AndroidWebViewRuntime(
                     throw HelperError("stale_reference", "registered web view has no HTTPS page")
                 }
                 if (!authorize(surfaceId, url, names)) throw HelperError("denied", "cookie read was not approved")
+                if (surface.currentUrl != url) throw HelperError("stale_reference", "web view navigated during cookie approval")
+                val header = surface.cookieHeader()
+                    ?: throw HelperError("denied", "no cookie store is attached to this web view")
+                if (surface.currentUrl != url) throw HelperError("stale_reference", "web view navigated during cookie read")
                 val selected = names.toSet()
                 val cookies = JSONArray()
-                for (part in (surface.cookieHeader() ?: "").split(';')) {
+                for (part in header.split(';')) {
                     val split = part.indexOf('=')
                     if (split < 1) continue
                     val cookieName = part.substring(0, split).trim()

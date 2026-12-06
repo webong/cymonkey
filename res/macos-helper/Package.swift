@@ -11,7 +11,7 @@ let package = Package(
         .executable(name: "cymonkey-macos-helper", targets: ["CymonkeyMacOSHelper"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/webong/ext.git", revision: "a1e69d860f610a5a0c1567a18c61fbc03780c9d8"),
+        .package(url: "https://github.com/webong/ext.git", revision: "ebf75f16dcf4b3cd9a8468f6a06fd46debbce4df"),
     ],
     targets: [
         .executableTarget(name: "CymonkeyDeviceAudio", dependencies: [
@@ -23,7 +23,9 @@ let package = Package(
             .product(name: "ExtClipboard", package: "ext"),
             .product(name: "ExtSystem", package: "ext"),
         ]),
-        .target(name: "MacOSWebViewScripts"),
+        .target(name: "MacOSWebViewScripts", dependencies: [
+            .product(name: "ExtWebKit", package: "ext"),
+        ]),
         .executableTarget(
             name: "CymonkeyMacOSHelper",
             dependencies: ["CymonkeyMacOSRuntime"]
