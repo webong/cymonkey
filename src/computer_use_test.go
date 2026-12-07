@@ -1,0 +1,95 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/adapter"
+)
+
+// Exercise the installer, trust checks, Ledger discovery, and the separate
+// agent process together. The fake CLI records which MCP provider it received.
+func TestComputerUseInstallHandoff(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getenv("EXT_LEDGER_LIBRARY") == "" {
+		t.Skip("requires POSIX fixture commands and native ext ledger")
+	}
+	for _, tc := range []struct{ provider, status string }{
+		{"cua-driver", "completed"},
+		{"cua-driver", "needs-user"},
+		{"agent-desktop", "completed"},
+		{"open-computer-use", "completed"},
+	} {
+		t.Run(tc.provider+"/"+tc.status, func(t *testing.T) {
+			status := tc.status
+			agent := "codex+" + tc.provider
+			root := t.TempDir()
+			t.Setenv("CYMONKEY_ADAPTER_HOME", filepath.Join(root, "packages"))
+			t.Setenv("CODEX_HOME", root)
+			t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("COMPUTER_TEST_LOG", filepath.Join(root, "calls"))
+			t.Setenv("COMPUTER_TEST_STATUS", status)
+			for file, code := range map[string]string{
+				tc.provider: "#!/bin/sh\nexit 1\n",
+				"codex": `#!/bin/sh
+printf '%s\n' "$@" >> "$COMPUTER_TEST_LOG"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--output-last-message" ]; then
+    printf '{"status":"%s","detail":"fixture"}' "$COMPUTER_TEST_STATUS" > "$2"
+    break
+  fi
+  shift
+done
+cat >> "$COMPUTER_TEST_LOG"
+`,
+			} {
+				if err := os.WriteFile(filepath.Join(root, file), []byte(code), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			source := t.TempDir()
+			if err := adapter.WriteKeyValueManifest(source, strings.Join([]string{
+				`api_version = "2.0"`, `name = "codex"`, `runtime = "computer"`, `surfaces = "shell"`,
+				`computer_commands = "codex"`, `executable = "ctx-codex"`, `capabilities = "validate,doctor,run"`,
+			}, "\n")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(source, "ctx-codex"), []byte("#!/bin/sh\nshift 2\nexec \"$EXT_ADAPTER_REAL_COMMAND\" \"$@\"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			store := browserHost().Store()
+			a, err := store.Install(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := resolveComputerAgent(t.Context(), agent); err == nil {
+				t.Fatal("accepted untrusted agent")
+			}
+			if err := store.Trust(a); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := resolveComputerAgent(t.Context(), "codex"); err == nil {
+				t.Fatal("substituted CUA Driver for missing Sky")
+			}
+			notice := `{"status":"awaiting-browser-action","browser":"chrome","source":"/fixture/staged","profile":"/fixture/profile","nextAction":"Load unpacked"}`
+			installFakeAdapter(t, "chrome", chromeOperations, map[string]string{
+				"extension.install": managementResponse("extension", "install", "awaiting-browser-action", notice),
+			}, map[string]string{"extension.install": "browser management progress: " + notice + "\n"})
+			err = extensionCommand([]string{"install", "--browser", "chrome", "--computer-agent", agent, "--source", "/fixture/source", "--revision", "sha256:example"}, io.Discard)
+			if status == "completed" && err != nil || status == "needs-user" && (err == nil || !strings.Contains(err.Error(), status)) {
+				t.Fatalf("outcome %s: %v", status, err)
+			}
+			data, err := os.ReadFile(os.Getenv("COMPUTER_TEST_LOG"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Count(data, []byte("--ephemeral")) != 1 || !bytes.Contains(data, []byte("mcp_servers.cymy-"+tc.provider+".command=")) || !bytes.Contains(data, []byte("/fixture/staged")) {
+				t.Fatalf("wrong handoff: %s", data)
+			}
+		})
+	}
+}

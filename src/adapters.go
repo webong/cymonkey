@@ -55,14 +55,15 @@ func adaptersCommand(args []string, stdout, stderr io.Writer) error {
 	case "install":
 		flags := flag.NewFlagSet("adapters install", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
-		source := flags.String("source", "", "adapter directory containing plugin.json")
+		source := flags.String("source", "", "ext adapter directory, archive, or platform index")
+		digest := flags.String("sha256", "", "SHA-256 of the adapter archive or index")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
 		if flags.NArg() != 0 || strings.TrimSpace(*source) == "" {
 			return errors.New("adapters install requires --source")
 		}
-		installed, err := store.Install(*source)
+		installed, err := store.InstallSource(*source, *digest)
 		if err != nil {
 			return err
 		}

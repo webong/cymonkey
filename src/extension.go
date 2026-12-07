@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"cymonkey/src/internal/browsermanage"
@@ -29,6 +30,7 @@ func extensionCommand(args []string, stdout io.Writer) error {
 	source := flags.String("source", "", "extension directory, ZIP, signed XPI, or Safari app")
 	output := flags.String("output", "", "output ZIP or Safari project location")
 	destination := flags.String("destination", "", "staged extension directory")
+	agent := flags.String("computer-agent", "", "delegate native install UI to the selected computer agent")
 	browserName := flags.String("browser", "", "browser adapter name, such as chrome, edge, firefox, or safari")
 	targetID := flags.String("target", "", "ID returned by cymonkey browser targets")
 	bundleID := flags.String("bundle-id", "", "caller-owned Safari app bundle ID")
@@ -55,7 +57,11 @@ func extensionCommand(args []string, stdout io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *agent != "" && args[0] != "install" {
+		return errors.New("--computer-agent requires extension install")
+	}
 	var request extensionActionInput
+	request.ComputerAgent = *agent
 	request.Source, request.Output, request.Destination, request.Revision = *source, *output, *destination, *revision
 	request.ID, request.Store, request.Mode, request.ExternalDirectory = *id, *store, *policyMode, *externalDirectory
 	request.BundleID, request.AppName, request.Project, request.Scheme, request.TeamID, request.KeyPath = *bundleID, *appName, *project, *scheme, *teamID, *keyPath
@@ -103,6 +109,7 @@ func runExtensionAction(ctx context.Context, name string, input extensionActionI
 }
 
 type extensionActionInput struct {
+	ComputerAgent     string `json:"computerAgent,omitempty"`
 	Source            string `json:"source"`
 	Output            string `json:"output"`
 	Destination       string `json:"destination"`
@@ -182,6 +189,9 @@ func extensionActionContext(ctx context.Context, name string, input extensionAct
 	if !ok {
 		return nil, errors.New("unsupported extension manager action")
 	}
+	if input.ComputerAgent != "" && name != "extension.install" {
+		return nil, errors.New("computerAgent requires extension.install")
+	}
 	if name == "extension.targets" {
 		targets, err := discoverBrowserTargets(ctx)
 		if err != nil {
@@ -228,5 +238,59 @@ func extensionActionContext(ctx context.Context, name string, input extensionAct
 			fields[key] = value
 		}
 	}
-	return manageExtension(ctx, endpoint, spec.action, fields, progress)
+	if input.ComputerAgent == "" {
+		return manageExtension(ctx, endpoint, spec.action, fields, progress)
+	}
+	// A handoff can be streamed and repeated as the final response.
+	var delegated bool
+	handoff := func(raw json.RawMessage) error {
+		var notice struct {
+			Status     string
+			Browser    string
+			Profile    string
+			Source     string
+			NextAction string
+		}
+		if err := json.Unmarshal(raw, &notice); err != nil {
+			return err
+		}
+		if delegated || notice.Status != "awaiting-browser-action" {
+			return nil
+		}
+		delegated = true
+		if notice.Browser != endpoint.Adapter.Manifest.Name || !filepath.IsAbs(notice.Profile) || !filepath.IsAbs(notice.Source) {
+			return errors.New("adapter handoff requires a browser, absolute profile and staged extension")
+		}
+		task, err := json.Marshal(notice)
+		if err != nil {
+			return err
+		}
+		agent, err := resolveComputerAgent(ctx, input.ComputerAgent)
+		if err != nil {
+			return err
+		}
+		return agent.run(ctx, "Assist with this browser-native extension installation. Scope your actions to the browser, profile and staged extension in the following JSON. Identify the matching process and window before interacting. Leave permission prompts for the user and return when user action is required. The adapter verifies installation.\n"+string(task), os.Stderr)
+	}
+	installCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var handoffErr error
+	result, err := manageExtension(installCtx, endpoint, spec.action, fields, func(raw json.RawMessage) error {
+		if progress != nil {
+			if err := progress(raw); err != nil {
+				cancel()
+				return err
+			}
+		}
+		if handoffErr = handoff(raw); handoffErr != nil {
+			cancel()
+		}
+		return handoffErr
+	})
+	if handoffErr != nil {
+		return nil, handoffErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return result, handoff(result)
 }
