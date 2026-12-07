@@ -16,8 +16,8 @@ live platform acceptance; report that gap before claiming full support.
 
 | Cymonkey source | Ext destination or existing equivalent | Cymonkey code to retain | State |
 | --- | --- | --- | --- |
-| `res/macos-helper/Sources/CymonkeyMacOSRuntime/{Accessibility,AppleEvents,Viewer,Clipboard,DeviceMedia,DevicePlayback}.swift` | `res/system/capture/{surface,clipboard,audio}/ios` | Semantic app/window capability mapping, configured allowlists, consent decisions, result receipts, and control connection | Audio playback, display/system-audio/microphone capture, clipboard and Apple Event send mechanics consume pinned ext Swift products. Accessibility and viewer still need adaptation. |
-| `res/macos-helper/Sources/MacOSWebViewScripts` | `ExtWebKit.AttachedWebView` and profiled userscripts | Approval and Cymonkey surface registration | The installer consumes the released macOS 0.2.0 Swift package for host-owned future-document registration; host scripts survive replacement and removal. |
+| `res/macos-helper/Sources/CymonkeyMacOSRuntime/{Accessibility,AppleEvents,Viewer,Clipboard,DeviceMedia,DevicePlayback}.swift` | Ext Swift surface, clipboard, and audio products | Semantic app/window capability mapping, configured allowlists, consent decisions, result receipts, and control connection | Audio, clipboard, Apple Event sending, and selected-window viewer discovery/capture/input use pinned ext Swift products. The viewer passed signed two-window acceptance with ext macOS 0.3.0; scoped Accessibility remains in Cymonkey. |
+| `res/macos-helper/Sources/MacOSWebViewScripts` | `ExtWebKit.AttachedWebView` and profiled userscripts | Approval and Cymonkey surface registration | The installer consumes the released macOS Swift package for host-owned future-document registration; host scripts survive replacement and removal. |
 | `res/windows-helper/Media`, `res/windows-helper/Surface`, and `src/windowshelper` | `Ext.Audio.Windows` and `Ext.System.Windows` | Cymonkey window discovery/selection, policy, five-method dispatch, and target-scoped receipts | The Go viewer delegates selected-window capture/input to ext surface 0.2.0 via the existing media executable. The in-process adapter supports embedding. Board display-wide pointer is separate. Live Cymonkey Windows validation remains. |
 | `res/windows-helper/WebView2` | `res/web/windows` (`Ext.Web.Windows`) | Approved-action mapping and host-selected profile scope | Wrapper now consumes `Ext.Web.Windows` and retains origin and approval policy; Windows execution tests still required. |
 | `res/ios-helper` WebView/scripts/cookies and device capture/playback | `ExtWebKit.AttachedWebView` and ext iOS audio/system | Cymonkey `hello/capabilities/describe/act/events`, surface IDs, approval callback, and transport | Current-page script execution and selected-store cookie reads consume ext iOS 0.4.0; future-document registration and broadcast-extension integration remain. |
@@ -43,10 +43,21 @@ ext browser primitive.
   profile API with an exclusive content controller. iOS still applies scripts
   on navigation completion; mapping its registration lifetime to ext's
   future-document API requires an explicit exclusive-controller host contract.
-- macOS viewer/Accessibility: ext models opaque window and UI-element
-  snapshots with main-actor, revalidated actions. Cymonkey's viewer holds
-  different IDs and capture receipts, and exposes synchronous capture. It
-  needs a deliberate snapshot/receipt mapping and async boundary first.
+- macOS viewer: Cymonkey now uses opaque ext window IDs and async capture.
+  Keep the signed two-window smoke test as the acceptance gate: check
+  Retina pixel-to-point alignment (including framing), focus changes, and
+  that a capture from a moved window cannot drive input. No display-wide
+  input fallback.
+- macOS Accessibility: ext 0.3.0's observer follows the focused app. Do not
+  read its tree and filter the result afterward: focus can change before
+  observation, exposing an app that the caller never approved. The cutover
+  needs an observer that accepts the selected PID and process generation,
+  optionally an exact ext window, and validates that scope before traversal.
+  Mutations and readback must resolve the original live element under that
+  scope, not a replacement at the same tree path. The adapter also needs
+  bounded traversal/completeness, supported actions, settable attributes,
+  and the typed fields used by Cymonkey's observations. Until those exist,
+  keep the current target-scoped Accessibility provider.
 - Windows pointer/capture: validate the co-installed Go viewer and media
   executable on an interactive Windows desktop. The display-wide pointer
   process retains its own scope, not a fallback for selected-window input.

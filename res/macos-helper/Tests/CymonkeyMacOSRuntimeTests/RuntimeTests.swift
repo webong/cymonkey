@@ -131,6 +131,7 @@ final class RuntimeTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testViewerCapabilitiesRequireTheirOwnConsent() async throws {
         let runtime = try makeRuntime(
             accessibilityAuthorized: false,
@@ -142,7 +143,7 @@ final class RuntimeTests: XCTestCase {
         let response = await runtime.handle(ControlRequest(
             id: 9,
             method: "act",
-            params: .object(["name": .string("display.capture"), "input": .object(["surfaceId": .string("macos-viewer:42-7")])])
+            params: .object(["name": .string("display.capture"), "input": .object(["surfaceId": .string("macos-viewer:window:test")])])
         ))
         XCTAssertNil(response.error)
     }
@@ -176,7 +177,7 @@ final class RuntimeTests: XCTestCase {
     }
 }
 
-private final class FakeViewer: ViewerProviding, @unchecked Sendable {
+private final class FakeViewer: ViewerProviding {
     let captureAuthorized: Bool
     let inputAuthorized: Bool
 
@@ -186,16 +187,13 @@ private final class FakeViewer: ViewerProviding, @unchecked Sendable {
     }
 
     func surfaces() -> [ViewerSurface] {
-        [ViewerSurface(id: "macos-viewer:42-7", processId: 42, windowId: 7, label: "Target", x: 0, y: 0, width: 20, height: 20)]
+        [ViewerSurface(id: "macos-viewer:window:test", processId: 42, windowId: "window:test", label: "Target", x: 0, y: 0, width: 20, height: 20)]
     }
 
     func capture(surfaceId: String) throws -> ViewerCapture { ViewerCapture(format: "image/png", width: 1, height: 1, base64Data: "AA==") }
-    func move(surfaceId: String, x: Int, y: Int) throws {}
-    func click(surfaceId: String, x: Int, y: Int, button: String) throws {}
-    func drag(surfaceId: String, startX: Int, startY: Int, endX: Int, endY: Int) throws {}
-    func scroll(surfaceId: String, x: Int, y: Int, deltaY: Int) throws {}
-    func type(surfaceId: String, text: String) throws {}
-    func press(surfaceId: String, key: String) throws {}
+    func input(surfaceId: String, captureId: String, action: ViewerInput) throws -> NativeTargetReference {
+        throw RuntimeError.unavailable("input consent denied")
+    }
 }
 
 private final class FakeAppleEvents: AppleEventSending, @unchecked Sendable {

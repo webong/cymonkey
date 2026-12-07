@@ -25,17 +25,21 @@ test('macOS helper is caller-owned and consumes Cymonkey v1alpha1', async () => 
 });
 
 test('native mappings are bounded and expose no raw scripting action', async () => {
-  const [runtime, events, accessibility] = await Promise.all([
+  const [runtime, events, accessibility, configuration] = await Promise.all([
     source('Sources/CymonkeyMacOSRuntime/Runtime.swift'),
     source('Sources/CymonkeyMacOSRuntime/AppleEvents.swift'),
     source('Sources/CymonkeyMacOSRuntime/Accessibility.swift'),
+    source('Sources/CymonkeyMacOSRuntime/Configuration.swift'),
   ]);
   for (const capability of ['app.command.invoke', 'ui.query', 'ui.action.invoke', 'ui.attribute.set']) {
     assert.match(runtime, new RegExp(capability.replaceAll('.', '\\.')));
   }
   assert.doesNotMatch(runtime, /applescript\.execute|raw-apple-event/);
   assert.match(events, /AppleEventCommand/);
-  assert.match(events, /fourCharacterCode/);
+  assert.match(configuration, /eventClass\.utf8\.count == 4, eventId\.utf8\.count == 4/);
+  assert.match(configuration, /keyword\.utf8\.count == 4/);
+  assert.match(events, /SystemAppleEvent\.send\(/);
+  assert.doesNotMatch(events, /NSAppleScript|AECreateAppleEvent/);
   assert.match(accessibility, /AXIsProcessTrusted/);
   assert.match(accessibility, /maxDepth/);
   assert.match(accessibility, /maxResults/);
