@@ -65,10 +65,18 @@ fallback.
 ## macOS mapping
 
 `res/macos-helper` is the reference application helper. It already
-maps allowlisted Apple Event commands and bounded Accessibility calls. Its
-viewer extension uses Screen Recording permission for `display.capture` and
-Accessibility permission for input injection. Screen capture and input are
-kept separate: a user may consent to either one without granting the other.
+maps allowlisted Apple Event commands and bounded Accessibility calls.
+For `macos-viewer`, it uses ext for window discovery, selected-window PNG
+capture, and window-local input. Cymonkey still owns allowlists, approvals,
+capture receipts, and dispatch. Viewer IDs are opaque; select one returned
+by `describe` instead of constructing one from a process or window number.
+They are not Accessibility window selectors.
+
+Capture requires macOS 14 or newer and Screen Recording consent. Input
+additionally needs Accessibility consent and a current capture receipt for
+the exact window. The helper does not focus the window on the caller's
+behalf. App/Accessibility operations retain their own consent, independent
+of viewer capture.
 
 The same package provides a Swift userscript catalog and managed-runtime
 controller for a caller-owned macOS host. The host retains ownership of the

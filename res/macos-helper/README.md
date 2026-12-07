@@ -112,6 +112,19 @@ Set `CYMONKEY_ENTITLEMENTS` only when the chosen distribution model requires a
 reviewed entitlement file. The script rejects ad-hoc signing and verifies the
 result. Jangolova never selects the identity or performs this step at runtime.
 
+To run the live viewer gate on an unlocked Retina Mac, grant the signed
+helper Screen Recording and Accessibility as usual, then run:
+
+```sh
+sh res/macos-helper/scripts/run-viewer-smoke.sh /owner/output/cymonkey-macos-helper
+```
+
+The runner opens and focuses its own two disposable windows via normal app
+launch. It verifies the actual marker click from the captured Retina image
+(not just a dispatch receipt), rejects input after the other window takes
+focus, and rejects an old capture after its window moves. It closes its
+fixture on completion; no existing app is used as a test target.
+
 ## Configuration
 
 Start from `helper-config.example.json`. Configuration contains allowlists and
@@ -132,9 +145,17 @@ can request the normal system prompt only when `promptForAccessibilityConsent`
 is enabled. Apple Events are sent only for configured commands; macOS remains
 responsible for Automation consent.
 
-When the optional `viewer` configuration is enabled, Screen Recording consent
-is negotiated separately for `display.capture`; Accessibility is negotiated
-separately for pointer and keyboard input. The helper advertises neither
-viewer capability family until the corresponding consent is granted. Viewer
-surfaces are restricted to windows owned by the configured bundle IDs and are
-attachment-scoped.
+When the optional `viewer` configuration is enabled, ext discovers windows,
+captures selected-window PNGs, and executes window-local input. Cymonkey
+filters by configured bundle IDs, requires a current capture receipt for
+input, and keeps approvals and dispatch. Discover the opaque viewer surface
+ID with `describe` and use that ID in `allowedViewerSurfaces`; a numeric
+Core Graphics window ID or an Accessibility window selector is not a viewer
+target. Reselect the surface when replacing grants made with the old IDs.
+
+Capture requires macOS 14+ and Screen Recording consent. Input additionally
+requires Accessibility consent and the selected window to be focused.
+Clicks and drags also require its app to be frontmost. The helper does not
+activate other windows or fall back to display-wide input.
+The `ui.*` Accessibility capabilities still use the app-scoped Cymonkey
+provider, not ext's focused-app observer.

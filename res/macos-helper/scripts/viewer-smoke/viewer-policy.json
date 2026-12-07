@@ -1,0 +1,13 @@
+{
+  "allowedBundleIds": ["com.cymonkey.signed-viewer-fixture"],
+  "appleEventCommands": [],
+  "viewer": {
+    "enabled": true,
+    "allowCapture": true,
+    "allowInput": true,
+    "maxTextLength": 100,
+    "blockedKeys": [],
+    "redactTypedInput": true,
+    "promptForScreenCaptureConsent": false
+  }
+}
