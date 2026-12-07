@@ -11,8 +11,8 @@ import (
 	endpointmodels "cymonkey/src/console/generation"
 	"cymonkey/src/console/modelguest"
 
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
+	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
 // modelBackend is what one configured model can do. The Console's own

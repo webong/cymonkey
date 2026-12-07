@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	volumeimage "github.com/webong/ext/res/system/device/image"
+	volumeimage "github.com/webong/ext/src/ctx/system/device/image"
 )
 
 const StorageUpload = devicekit.StorageUpload

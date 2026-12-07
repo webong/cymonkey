@@ -54,6 +54,9 @@ boundary.
 
 Build the executables and start Cymonkey:
 
+Install the [native Ext plugin engine](docs/cymonkey-plugins.md#installing-the-packages)
+before running plugin-backed commands.
+
 The example content component expects the `local-ultralytics` plugin and a
 `yolo-sam@1.0.0` model to be installed first. Follow the
 [content configuration guide](scripts/deploy/content/README.md) once per host.

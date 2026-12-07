@@ -14,8 +14,13 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--revision', default='HEAD')
 parser.add_argument('--node', help='absolute Node.js executable if node is not on PATH')
+parser.add_argument('--ext-plugin-library', required=True, type=Path,
+                    help='path to the checksum-verified native Ext plugin engine')
 parser.add_argument('--working-tree', action='store_true', help='include tracked changes and nonignored untracked files; record their hashes')
 args = parser.parse_args()
+engine = args.ext_plugin_library.expanduser().resolve()
+if not engine.is_file():
+    parser.error('--ext-plugin-library must name a regular file')
 repo = Path(subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip())
 node = shutil.which(args.node or 'node')
 if not node:
@@ -66,8 +71,10 @@ env = {
     'GOSUMDB': 'sum.golang.org', 'GOPRIVATE': '', 'GONOPROXY': '', 'GONOSUMDB': '',
     'GOTOOLCHAIN': 'auto', 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
     'GIT_CONFIG_COUNT': '0', 'GIT_TERMINAL_PROMPT': '0', 'LC_ALL': 'C',
+    'EXT_PLUGIN_LIBRARY': str(engine),
 }
 (run / 'environment.json').write_text(json.dumps(env, indent=2))
+(run / 'ext-plugin-library.sha256').write_text(hashlib.sha256(engine.read_bytes()).hexdigest() + '\n')
 results = []
 def command(label, argv, cwd=source):
     print(f'{label}: {" ".join(argv)}', flush=True)

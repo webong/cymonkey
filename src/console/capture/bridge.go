@@ -14,7 +14,7 @@ import (
 	"image/png"
 	"time"
 
-	"github.com/webong/ext/res/system/capture/media"
+	"github.com/webong/ext/src/ctx/system/capture/media"
 )
 
 // Frame is ext's captured frame.

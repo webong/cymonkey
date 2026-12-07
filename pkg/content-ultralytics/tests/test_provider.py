@@ -1,11 +1,13 @@
 import base64
 import importlib.util
+import io
 import json
 import os
 import sys
 import tempfile
 import types
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,18 +55,16 @@ class ProviderTest(unittest.TestCase):
         self.manifest_path.write_text(
             json.dumps(
                 {
-                    "apiVersion": "ext.package/v1",
-                    "descriptor": {
-                        "apiVersion": "ext.plugin/v1",
-                        "identity": {"id": "local-ultralytics", "version": "1.0.0", "revision": "test"},
-                        "contracts": [
-                            {
-                                "name": "content.provider",
-                                "version": "v1",
-                                "operations": [{"name": "start"}],
-                            }
-                        ],
-                    },
+                    "apiVersion": "ext.io/v1",
+                    "kind": "package",
+                    "identity": {"id": "local-ultralytics", "version": "1.0.0", "revision": "test"},
+                    "contracts": [
+                        {
+                            "name": "content.provider",
+                            "version": "v1",
+                            "operations": [{"name": "start"}],
+                        }
+                    ],
                 }
             ),
             encoding="utf-8",
@@ -87,6 +87,26 @@ class ProviderTest(unittest.TestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+
+    def test_new_manifest_round_trips_the_session_hello(self):
+        from ext_io import plugin
+
+        provider = load_provider(self.manifest_path)
+        hello = {
+            "apiVersion": "ext.io.pc/v1",
+            "id": "hello",
+            "operation": "session.hello",
+            "plugin": {},
+            "contract": {},
+            "deadline": (datetime.now(timezone.utc) + timedelta(seconds=5)).isoformat(),
+        }
+        guest = plugin.Guest(provider.descriptor, lambda *_: self.fail("hello invoked the domain"))
+        output = io.BytesIO()
+        plugin.serve(guest, io.BytesIO(json.dumps(hello).encode() + b"\n"), output)
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            {"apiVersion": "ext.io.pc/v1", "id": "hello", "payload": provider.descriptor},
+        )
 
     def test_lifecycle_and_observation_contract(self):
         provider = load_provider(self.manifest_path)

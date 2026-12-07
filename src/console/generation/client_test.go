@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
 // openAIServer answers the OpenAI-compatible endpoints the client uses and

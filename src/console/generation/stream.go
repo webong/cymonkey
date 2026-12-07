@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
 // Stream performs one request with synchronous lifecycle, delta, usage and

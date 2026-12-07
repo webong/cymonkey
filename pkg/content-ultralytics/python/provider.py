@@ -1,8 +1,7 @@
 import base64
-import json
 import os
 
-from ext_io.plugin import serve_stdio
+from ext_io.plugin import load_descriptor, serve_stdio
 from inference import Worker
 
 ADAPTER_API = "content.adapter/v1"
@@ -13,11 +12,9 @@ CONTRACT_VERSION = "v1"
 
 class Provider:
     def __init__(self):
-        manifest_path = os.environ["PLUGIN_MANIFEST"]
-        with open(manifest_path, "r", encoding="utf-8") as source:
-            self.manifest = json.load(source)
-        self.name = self.manifest["descriptor"]["identity"]["id"]
-        contracts = self.manifest["descriptor"]["contracts"]
+        self.descriptor = load_descriptor(os.environ["PLUGIN_MANIFEST"])
+        self.name = self.descriptor["identity"]["id"]
+        contracts = self.descriptor["contracts"]
         if not any(
             item.get("name") == CONTRACT and item.get("version") == CONTRACT_VERSION
             for item in contracts
@@ -127,10 +124,9 @@ class Provider:
 
 
 def main():
-    manifest_path = os.environ["PLUGIN_MANIFEST"]
     provider = Provider()
     serve_stdio(
-        manifest_path,
+        provider.descriptor,
         lambda contract, operation, payload: provider.call(
             contract + "." + operation, payload or {}
         ),

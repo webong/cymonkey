@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
 type proposingModel struct {

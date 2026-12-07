@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
+	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	"gopkg.in/yaml.v3"
 	commandrun "jangolova/commandkit/run"
 	"jangolova/contentkit/service"
@@ -45,7 +45,7 @@ func runContentContext(ctx context.Context, args []string, stdout, stderr io.Wri
 	if err != nil {
 		return err
 	}
-	return commandrun.Command(ctx, installed, service.ContractName, args, nil, contentLaunchEnvironment(args), stdout, stderr)
+	return commandrun.Command(ctx, installed, service.ContractName, args, nil, withPluginEngine(contentLaunchEnvironment(args)), stdout, stderr)
 }
 
 // contentServicePolicy admits the one operation the content service serves.

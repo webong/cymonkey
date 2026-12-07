@@ -8,7 +8,7 @@ import (
 	"image/jpeg"
 	"testing"
 
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
+	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
 )
 
 func jpegFrame(t *testing.T, width, height int) []byte {

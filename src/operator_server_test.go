@@ -17,7 +17,7 @@ import (
 	"cymonkey/src/internal/manifest"
 	"cymonkey/src/internal/orchestrator"
 	"cymonkey/src/observation"
-	userscripts "github.com/webong/ext/res/web/host/artifact/userscript"
+	userscripts "github.com/webong/ext/src/ctx/web/artifact/userscript"
 )
 
 type operatorTestAdapter struct{}

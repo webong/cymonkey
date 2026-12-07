@@ -10,7 +10,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	"jangolova/commandkit"
 	commandrun "jangolova/commandkit/run"
 	consoleservice "jangolova/consolekit/service"
@@ -36,7 +36,7 @@ func consoleCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	environment := consoleLaunchEnvironment(args)
+	environment := withPluginEngine(consoleLaunchEnvironment(args))
 	if len(args) > 0 && (args[0] == "mcp" || args[0] == "stream") {
 		return commandrun.Exec(ctx, installed, args, environment, os.Stdin, stdout, stderr)
 	}

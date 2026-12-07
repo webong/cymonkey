@@ -11,7 +11,7 @@ import (
 	"mime"
 	"net/http"
 
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
 func responsesRequest(request inference.GenerationRequest) (map[string]any, error) {

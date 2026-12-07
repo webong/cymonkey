@@ -8,7 +8,7 @@ import (
 	"reflect"
 
 	"cymonkey/src/internal/orchestrator"
-	userscripts "github.com/webong/ext/res/web/host/artifact/userscript"
+	userscripts "github.com/webong/ext/src/ctx/web/artifact/userscript"
 )
 
 const userscriptAugmentationID = "cymonkey-managed-userscripts"

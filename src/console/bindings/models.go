@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"cymonkey/src/console"
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
 // GenerationInput contains the inputs a caller may choose for a bound model

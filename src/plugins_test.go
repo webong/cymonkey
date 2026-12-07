@@ -16,10 +16,10 @@ import (
 
 	"cymonkey/src/internal/manifest"
 	"cymonkey/src/internal/orchestrator"
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
-	"github.com/webong/ext/pkg/ext-go/engine/host"
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/package"
+	"github.com/webong/ext/pkg/ext-go/cengine/plugin/host"
+	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
+	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 	"jangolova/devicekit"
 	"jangolova/displaykit/bridge"
 )

@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/webong/ext/res/web/host/artifact/bookmarklet"
+	"github.com/webong/ext/src/ctx/web/artifact/bookmarklet"
 )
 
 func bookmarkletCommand(args []string, stdout io.Writer) error {

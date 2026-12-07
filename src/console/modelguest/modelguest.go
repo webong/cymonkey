@@ -15,12 +15,12 @@ import (
 	"fmt"
 	"strings"
 
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
-	"github.com/webong/ext/pkg/ext-go/engine/host"
-	"github.com/webong/ext/pkg/ext-go/engine/host/process"
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
-	ginference "github.com/webong/ext/pkg/ext-go/inference"
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/pkg/ext-go/cengine/plugin/host"
+	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/process"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
+	"github.com/webong/ext/src/ctn/contract/inference"
+	ginference "github.com/webong/ext/src/ctn/inference"
 )
 
 // Values are the adapter's configuration, passed as the EXT_ADAPTER_VALUE_*

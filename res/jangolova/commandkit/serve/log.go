@@ -7,7 +7,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
+	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
 )
 
 // maxEventText is the longest text one progress event may carry.

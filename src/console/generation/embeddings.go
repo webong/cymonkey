@@ -8,7 +8,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
 // Embed supports explicit OpenAI-compatible, Cohere and Voyage API roots.

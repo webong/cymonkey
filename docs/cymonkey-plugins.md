@@ -1,8 +1,8 @@
 # Cymonkey plugins
 
-Cymonkey builds on the [ext plugin system](https://github.com/webong/ext/tree/main/pkg/plugin)
+Cymonkey builds on the [ext plugin system](https://github.com/webong/ext/tree/main/pkg/ext-go/engine/plugin)
 for optional display, content, and device plugins. ext owns the package format
-(`ext.package/v1`), the verified package store, the process backend, the
+(`ext.io/v1`), the verified package store, the process backend, the
 handshake, and the JSON-line transport. Cymonkey supplies the domain contracts
 and maps its `<contract>.<operation>` method names onto ext sessions.
 Plugin authors implement a Cymonkey contract. Adapters at the composition edge
@@ -12,6 +12,17 @@ The installer verifies packages and manages their lifecycle. It does not
 contain a catalog of model runtimes, display engines, or device drivers.
 
 ## Installing the packages
+
+Running plugins requires the native engine from the [Ext plugin 0.5.0 release](https://github.com/webong/ext/releases/tag/ext-plugin-v0.5.0). Verify the archive for your OS and architecture against the release's `checksums.txt`. Set `EXT_PLUGIN_LIBRARY` to the absolute path of the extracted host library, or install it in `ext-lib/` beside `cymy`: `libext_plugin_host.dylib` on macOS, `libext_plugin_host.so` on Linux, or `ext_plugin_host.dll` on Windows. Discovering and building packages does not execute plugin code; launching a plugin without the engine fails closed.
+
+For Linux and macOS source builds, the installer downloads only the pinned
+release and checks the archive SHA-256:
+
+```sh
+sh scripts/install-ext-plugin-library.sh .cache/bin/ext-lib
+```
+
+The old manifest and handshake are not accepted. Point `CYMONKEY_PLUGIN_DIR` at a new directory when upgrading from an old installation. Rebuild and review packages with the current tools before installing them there. Keep the old directory for rollback with the old executable; do not reuse its trust decisions for rebuilt packages.
 
 The host links none of its guests; each runs as an installed package. One
 script builds every guest in its own module and installs it:
@@ -43,24 +54,22 @@ identity, one entrypoint, and the contract with every operation it serves:
 
 ```json
 {
-  "apiVersion": "ext.package/v1",
-  "descriptor": {
-    "apiVersion": "ext.plugin/v1",
-    "identity": {"id": "onnx", "version": "1.0.0", "revision": "sha256:<digest>"},
-    "contracts": [
-      {"name": "content.provider", "version": "v1",
-       "operations": [{"name": "start"}, {"name": "observe"}, "..."]}
-    ]
-  },
+  "apiVersion": "ext.io/v1",
+  "kind": "package",
+  "identity": {"id": "onnx", "version": "1.0.0", "revision": "sha256:<digest>"},
+  "contracts": [
+    {"name": "content.provider", "version": "v1",
+     "operations": [{"name": "start"}, {"name": "observe"}]}
+  ],
   "artifacts": [{"name": "executable", "path": "plugin", "sha256": "<digest>", "os": "darwin", "arch": "arm64"}],
-  "entrypoints": [{"name": "main", "runtime": "process", "artifact": "executable", "protocols": ["jsonline.v1"]}]
+  "entrypoints": [{"name": "main", "runtime": "process", "artifact": "executable", "protocols": ["ext.io.pc/v1"]}]
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `descriptor.identity` | Installed plugin ID, release version, and an immutable revision. The revision changes with any content change. |
-| `descriptor.contracts` | Exact contract versions the package serves, each with its operations. |
+| `identity` | Installed plugin ID, release version, and an immutable revision. The revision changes with any content change. |
+| `contracts` | Exact contract versions the package serves, each with its operations. |
 | `artifacts` | Every file in the package with its digest. An unlisted file fails verification. |
 | `entrypoints` | The executable to start. A package without entrypoints is source-only; the domain library supplies the runtime. |
 
@@ -74,8 +83,8 @@ Current contracts are:
 | `device.provider@v1` | Input and output device plugin |
 | `mobile.target@v1` | One mobile target (app media bridge): `start`, `stop` and the viewer's device operations, plus `events` |
 
-The original `plugin.json` format and its `kind` field are gone. Rebuild
-manifests with `cymy plugins manifest`.
+Rebuild manifests with `cymy plugins manifest` rather than editing the
+generated identity or artifact digests.
 
 ## Display engine package
 
@@ -195,7 +204,7 @@ environment (`PATH`, plus `SystemRoot` on Windows, plus explicit extras).
 Standard error is diagnostic output. Secrets and connection material use
 explicit request fields.
 
-The first exchange is the ext `plugin.hello` handshake. The provider answers
+The first exchange is the ext `session.hello` handshake using `ext.io.pc/v1`. The provider answers
 with its descriptor, and the host requires an exact match with the installed
 package. Each call is an ext envelope carrying the plugin identity, contract,
 operation, deadline, and payload. Calls are serialized within one process, and

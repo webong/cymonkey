@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	extplugin "github.com/webong/ext/pkg/ext-go/engine"
-	"github.com/webong/ext/pkg/ext-go/engine/host"
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
+	"github.com/webong/ext/pkg/ext-go/cengine/plugin/host"
+	extplugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	"jangolova/devicekit"
 )
 

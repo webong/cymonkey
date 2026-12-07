@@ -12,7 +12,7 @@ import (
 	"errors"
 	"image/jpeg"
 
-	"github.com/webong/ext/pkg/ext-go/engine/endpoint"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/endpoint"
 )
 
 const (

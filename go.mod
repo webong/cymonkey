@@ -6,17 +6,17 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/pion/rtp v1.10.5
 	github.com/pion/webrtc/v4 v4.2.22
-	github.com/webong/ext/pkg/ext-go/engine v0.4.0
-	github.com/webong/ext/pkg/ext-go/inference v0.1.1
-	github.com/webong/ext/res/int v0.1.0
-	github.com/webong/ext/res/system v0.5.1
-	github.com/webong/ext/res/web/host v0.2.1
+	github.com/webong/ext/pkg/ext-go/cengine v0.2.0
+	github.com/webong/ext/pkg/ext-go/engine v0.7.0
+	github.com/webong/ext/src/ctn v0.1.0
+	github.com/webong/ext/src/ctx v0.0.0-20261206135655-e15cb444b9ef
 	golang.org/x/sys v0.49.0
 	gopkg.in/yaml.v3 v3.0.1
 	jangolova v0.0.0
 )
 
 require (
+	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/pion/datachannel v1.6.3 // indirect
 	github.com/pion/dtls/v3 v3.1.9 // indirect
@@ -32,7 +32,6 @@ require (
 	github.com/pion/stun/v4 v4.0.1 // indirect
 	github.com/pion/transport/v5 v5.1.1 // indirect
 	github.com/pion/turn/v5 v5.1.2 // indirect
-	github.com/webong/ext/adapters/openai v0.1.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/net v0.61.0 // indirect
@@ -40,5 +39,3 @@ require (
 )
 
 replace jangolova => ./res/jangolova
-
-tool github.com/webong/ext/adapters/openai

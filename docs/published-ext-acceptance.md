@@ -3,16 +3,18 @@
 Run from a Cymonkey checkout with Python 3.12+, Go 1.26.5+ and Node.js on PATH:
 
 ```sh
-python3 scripts/acceptance/published-ext.py --revision HEAD
+python3 scripts/acceptance/published-ext.py --revision HEAD --ext-plugin-library /absolute/path/to/native-library
 ```
 
 The default tests the exact committed revision, not local edits. To review an
 uncommitted acceptance change, use:
 
 ```sh
-python3 scripts/acceptance/published-ext.py --working-tree
+python3 scripts/acceptance/published-ext.py --working-tree --ext-plugin-library /absolute/path/to/native-library
 ```
 
+Use the checksum-verified native engine described in [Cymonkey plugins](cymonkey-plugins.md).
+The run pins its path for tests and records the file's SHA-256 in the evidence.
 If Node is installed outside PATH, add `--node /absolute/path/to/node`.
 Network access to the Go module proxy/checksum service and permission to bind
 loopback test servers are required. No credentials or browser installation are

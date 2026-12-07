@@ -15,8 +15,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/webong/ext/pkg/ext-go/engine/host/adapter"
-	"github.com/webong/ext/res/web/host/contract"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/adapter"
+	"github.com/webong/ext/src/ctx/web/contract"
 )
 
 const (

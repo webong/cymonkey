@@ -13,7 +13,7 @@ import (
 	"jangolova/devicekit"
 	"jangolova/devicekit/device"
 
-	sysclipboard "github.com/webong/ext/res/system/capture/clipboard"
+	sysclipboard "github.com/webong/ext/src/ctx/system/capture/clipboard"
 )
 
 const (

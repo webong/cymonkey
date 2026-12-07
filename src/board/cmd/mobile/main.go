@@ -13,9 +13,9 @@ import (
 	"cymonkey/src/board/mobiletarget"
 	"jangolova/mobilekit"
 
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/package"
-	"github.com/webong/ext/pkg/ext-go/engine/transport/jsonline"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
+	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/transport/jsonline"
 )
 
 func main() {

@@ -9,9 +9,9 @@ import (
 	"jangolova/contentkit"
 	"strings"
 
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/package"
-	"github.com/webong/ext/pkg/ext-go/engine/transport/jsonline"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin"
+	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/transport/jsonline"
 )
 
 type StartRequest struct {

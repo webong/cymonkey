@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
 func (c *Client) encode(request inference.GenerationRequest, stream bool) ([]byte, string, error) {

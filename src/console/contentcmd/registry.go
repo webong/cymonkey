@@ -7,7 +7,7 @@ import (
 
 	"cymonkey/src/console/contentengine"
 	contentplugin "cymonkey/src/console/contentengine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 )
 
 // pluginRoot is the store that holds the installed provider packages.

@@ -5,7 +5,7 @@
 package service
 
 import (
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
+	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
 	"jangolova/commandkit"
 )
 

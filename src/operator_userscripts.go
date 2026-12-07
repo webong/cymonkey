@@ -11,7 +11,7 @@ import (
 	"reflect"
 	"strings"
 
-	userscripts "github.com/webong/ext/res/web/host/artifact/userscript"
+	userscripts "github.com/webong/ext/src/ctx/web/artifact/userscript"
 )
 
 type userscriptOperatorRequest struct {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 
-	extplugin "github.com/webong/ext/pkg/ext-go/engine"
+	extplugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
 )
 
 // sequence is an admission policy for one plugin process. ext asks it before

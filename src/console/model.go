@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"jangolova/contentkit"
 
-	"github.com/webong/ext/res/int/inference"
+	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
 // ModelTools composes a caller-selected model with an explicitly registered

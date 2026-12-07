@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"cymonkey/src/board/display"
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
+	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
 	"jangolova/displaykit"
 	"jangolova/displaykit/sdk"
 	"jangolova/displaykit/serve"

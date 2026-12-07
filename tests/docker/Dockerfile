@@ -3,10 +3,10 @@ FROM golang:1.26-bookworm AS builder
 
 WORKDIR /src
 COPY go.mod go.sum ./
+COPY res/jangolova/go.mod res/jangolova/go.sum ./res/jangolova/
 RUN go mod download
 COPY src ./src
-COPY lib ./lib
-COPY cmd ./cmd
+COPY res/jangolova ./res/jangolova
 RUN mkdir -p /out \
   && go build -o /out/cymy ./src
 
@@ -28,10 +28,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY tests ./tests
-COPY examples ./examples
-COPY src/internal/bridge ./src/internal/bridge
 COPY scripts ./scripts
 COPY --from=builder /out/cymy /app/bin/cymy
+RUN sh scripts/install-ext-plugin-library.sh /app/bin/ext-lib
 RUN chmod +x tests/docker/*.sh scripts/browser-worker.mjs
 
 ENTRYPOINT ["tests/docker/entrypoint.sh"]

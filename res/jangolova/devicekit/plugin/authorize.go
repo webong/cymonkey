@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	extplugin "github.com/webong/ext/pkg/ext-go/engine"
+	extplugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
 	"jangolova/devicekit"
 )
 

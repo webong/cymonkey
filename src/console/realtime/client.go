@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/webong/ext/res/int/inference"
-	"github.com/webong/ext/res/int/realtime"
+	"github.com/webong/ext/src/ctn/contract/inference"
+	"github.com/webong/ext/src/ctn/contract/realtime"
 )
 
 type Config struct {

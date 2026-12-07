@@ -51,20 +51,23 @@ ext browser primitive.
   executable on an interactive Windows desktop. The display-wide pointer
   process retains its own scope, not a fallback for selected-window input.
 
-## Legacy ext Go dependencies
+## Ext Go dependency cutover
 
 The `res/` paths below are upstream ext module paths, not Cymonkey's own
 `res/*-helper` directories. The selected-window viewer adds none of them.
 
-| Pinned module | Current upstream home | Cymonkey migration |
+| Retired module | Replacement | Cymonkey consumers |
 | --- | --- | --- |
-| `ext/res/int` and companion `ext/pkg/ext-go/inference` | [`ext/src/ctn`](https://github.com/webong/ext/tree/src/ctn/v0.1.0/src/ctn), including `contract/inference`, `contract/realtime`, and `inference` | Port Console's guest host and adapter fixtures with the engine upgrade. The published CTN module requires engine 0.5.0, where the host APIs used by the current engine 0.4.0 consumers moved. |
-| `ext/res/system` | [`ext/src/ctx/system`](https://github.com/webong/ext/tree/main/src/ctx/system) and native packages | Port Board clipboard/storage and Console media to CTX contracts; keep provider/session grants in Cymonkey. Validate backend and receipt parity before retiring the old pin. |
-| `ext/res/web/host` | [`ext/src/ctx/web`](https://github.com/webong/ext/tree/main/src/ctx/web) | Port browser artifact and wire types alongside the trusted adapter host. Verify installed adapters, cookie reads, and reviewed userscript replay before dropping the old pin. |
+| `ext/res/int` and companion `ext/pkg/ext-go/inference` | [`ext/src/ctn` 0.1.0](https://github.com/webong/ext/tree/src/ctn/v0.1.0/src/ctn) | Console inference, realtime, and the CTN model guest client. |
+| `ext/res/system` | [`ext/src/ctx/system`](https://github.com/webong/ext/tree/e15cb444b9ef7e1d142ae9333bb558f64aa1973a/src/ctx/system) | Board clipboard/storage and Console media. |
+| `ext/res/web/host` | [`ext/src/ctx/web`](https://github.com/webong/ext/tree/e15cb444b9ef7e1d142ae9333bb558f64aa1973a/src/ctx/web) | Browser artifacts, management contracts, and reviewed userscript replay. |
 
-These are still actual imports, not just documentation references. Select and
-verify a common CTX/CTN and engine dependency set before switching the root
-module and Jangolova submodule; do not add new consumers of the old modules.
+The plugin contract and store use engine 0.7.0; plugin processes use the
+native C engine through cengine 0.2.0. CTX is pinned to an upstream commit
+because it does not yet have a module tag. No Go imports or selected modules
+remain under the retired paths. Package trust, capability approvals, and
+coordination remain in the caller. See [native installation and package
+rebuild steps](cymonkey-plugins.md#installing-the-packages).
 
 ## Migration order
 

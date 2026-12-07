@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/webong/ext/pkg/ext-go/engine/host/adapter"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/adapter"
 	"os"
 	"path/filepath"
 	"runtime"

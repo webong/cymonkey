@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/package"
+	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
+	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 	"jangolova/contentkit"
 )
 
@@ -101,7 +101,8 @@ func TestSourceProviderUsesBlockadeManagedRuntimeAndWorkerPool(t *testing.T) {
 	}
 	runtimeSource := t.TempDir()
 	runtimeRoot := t.TempDir()
-	launcher := []byte("#!/bin/sh\nexec " + strconv.Quote(python) + " \"$@\"\n")
+	diagnostics := filepath.Join(t.TempDir(), "worker.stderr")
+	launcher := []byte("#!/bin/sh\nexec " + strconv.Quote(python) + " \"$@\" 2>>" + strconv.Quote(diagnostics) + "\n")
 	launcherPath := filepath.Join(runtimeSource, "bin", "python3")
 	if err := os.MkdirAll(filepath.Dir(launcherPath), 0700); err != nil {
 		t.Fatal(err)
@@ -135,7 +136,8 @@ for line in sys.stdin:
     request = json.loads(line)
     operation = request["operation"]
     payload = request.get("payload")
-    if operation == "plugin.hello": result = package["descriptor"]
+    if operation == "session.hello":
+        result = {"apiVersion":"ext.io.pc/v1","identity":package["identity"],"contracts":package["contracts"]}
     elif operation == "start": ready = True; result = {}
     elif operation == "capabilities": result = {"apiVersion":"content.adapter/v1","capabilities":["image.observe"]}
     elif operation == "health": result = {"apiVersion":"content.adapter/v1","ready":ready}
@@ -145,7 +147,7 @@ for line in sys.stdin:
         result = {"apiVersion":"content.adapter/v1","response":{"apiVersion":"content.observation/v1","requestId":inner["requestId"],"observations":[{"kind":"text","label":str(os.getpid()),"confidence":1,"region":{"x":0,"y":0,"width":1,"height":1}}]}}
     elif operation == "close": ready = False; result = {}
     else: raise RuntimeError(operation)
-    print(json.dumps({"apiVersion":"ext.plugin/v1","id":request["id"],"payload":result}, separators=(",",":")), flush=True)
+    print(json.dumps({"apiVersion":"ext.io.pc/v1","id":request["id"],"payload":result}, separators=(",",":")), flush=True)
 `)
 	if err := os.WriteFile(filepath.Join(providerSource, "content.json"), descriptor, 0600); err != nil {
 		t.Fatal(err)
@@ -173,6 +175,19 @@ for line in sys.stdin:
 		t.Fatal(err)
 	}
 	registry := contentengine.NewProviderAdapterRegistry()
+	protocol := nativeProtocol()
+	plan, err := newLaunchPlan(installed, protocol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := plan.open(context.Background(), protocol, workerPolicy())
+	if err != nil {
+		output, _ := os.ReadFile(diagnostics)
+		t.Fatalf("start managed fixture: %v\n%s", err, output)
+	}
+	if err := worker.Close(); err != nil {
+		t.Fatalf("close managed fixture: %v", err)
+	}
 	if err := Register(registry, installed); err != nil {
 		t.Fatal(err)
 	}

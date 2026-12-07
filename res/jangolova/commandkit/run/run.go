@@ -5,17 +5,19 @@ package run
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"sync/atomic"
 	"time"
 
-	plugin "github.com/webong/ext/pkg/ext-go/engine"
-	"github.com/webong/ext/pkg/ext-go/engine/host"
-	"github.com/webong/ext/pkg/ext-go/engine/host/process"
-	"github.com/webong/ext/pkg/ext-go/engine/host/store"
+	native "github.com/webong/ext/pkg/ext-go/cengine/plugin"
+	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/process"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	"jangolova/commandkit"
 )
 
@@ -46,22 +48,60 @@ func Command(ctx context.Context, installed store.Installed, contract string, ar
 	if err != nil {
 		return err
 	}
-	proc, err := host.Open(ctx, installed, host.Options{
-		Launch:    &process.Command{Path: executable, Dir: dir, Env: env},
+	engine, err := native.Default()
+	if err != nil {
+		return err
+	}
+	// Long-running command services can own a listener. Retain the Ext process
+	// transport so Command waits for the child to be reaped even when the native
+	// session's cancellation and drain are racing.
+	var child atomic.Pointer[process.Process]
+	defer func() {
+		if running := child.Load(); running != nil {
+			_ = running.Close() // Close waits for this exact child to exit.
+		}
+	}()
+	session, err := engine.Open(ctx, installed.Manifest.Descriptor, plugin.Options{
+		Verify: func(context.Context, plugin.Descriptor) error { return installed.Verify() },
+		Connect: func(ctx context.Context, _ plugin.Descriptor) (plugin.Backend, error) {
+			running, err := process.Start(ctx, process.Command{Path: executable, Dir: dir, Env: env})
+			if err != nil {
+				return nil, err
+			}
+			child.Store(running)
+			return running, nil
+		},
 		Authorize: Policy,
 		Timeout:   Timeout,
 	})
 	if err != nil {
 		return err
 	}
-	defer proc.Close()
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := session.Close(closeCtx); err != nil {
+			_ = session.Abort() // Best-effort native cleanup; the child is reaped separately.
+		}
+	}()
+	ref, operation, err := session.Descriptor().ResolveMethod(contract + "." + commandkit.Operation)
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(commandkit.Request{Args: args, Stdin: stdin})
+	if err != nil {
+		return err
+	}
 	var result commandkit.Result
-	err = proc.CallProgress(ctx, contract+"."+commandkit.Operation, commandkit.Request{Args: args, Stdin: stdin}, &result, LogPrinter(stderr))
+	response, err := session.CallProgress(ctx, ref, operation, payload, LogPrinter(stderr))
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
 		return err
+	}
+	if err := json.Unmarshal(response, &result); err != nil {
+		return fmt.Errorf("decode command result: %w", err)
 	}
 	if _, err := stdout.Write(result.Stdout); err != nil {
 		return err

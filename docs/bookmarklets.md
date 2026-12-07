@@ -1,6 +1,6 @@
 # Browser bookmarklets
 
-ext's bookmarklet library (`github.com/webong/ext/res/web/host/artifact/bookmarklet`)
+ext's bookmarklet library (`github.com/webong/ext/src/ctx/web/artifact/bookmarklet`)
 prepares small, user-activated page augmentations. Cymonkey exposes it through `cymy bookmarklet`. A saved bookmarklet
 runs in the current page when clicked; it needs neither an extension nor a
 running Cymonkey process.
