@@ -19,10 +19,15 @@ Adapters live in ext's shared adapter directory (override it with
 explicitly after reviewing it:
 
 ```sh
-cymy adapters install --source /path/to/ext/adapters/chrome
+cymy adapters install --source /path/to/chrome-darwin-arm64.ctxadapter
 cymy adapters trust chrome
 cymy adapters list
 ```
+
+Use the platform package from the browser adapter repository, [xallet/tab](https://github.com/xallet/tab).
+Cymonkey also accepts a ready-to-run adapter directory with its original `ext.json` and native helper.
+For HTTPS packages, supply the published archive digest with `--sha256`.
+
 
 An adapter you already trusted with ext's `ctx` is trusted here too, because
 the trust record is shared. `--browser` names an adapter (`chrome`, `edge`,

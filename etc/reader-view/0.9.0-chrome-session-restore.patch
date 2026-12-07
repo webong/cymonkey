@@ -1,0 +1,53 @@
+--- a/data/reader/index.js
++++ b/data/reader/index.js
+@@ -30,8 +30,7 @@
+ const args = new URLSearchParams(location.search);
+ 
+ // Relax restrictions on remote access (#175)
+-const remote = () => {
+-  const id = Number(args.get('id'));
++const remote = id => {
+   return Promise.race([
+     // https://github.com/rNeomy/reader-view/issues/183
+     new Promise(resolve => setTimeout(() => {
+@@ -1026,10 +1025,27 @@
+   }`;
+   iframe.contentDocument.documentElement.dataset.mode = document.body.dataset.mode;
+ 
+-  const obj = await chrome.runtime.sendMessage({
+-    cmd: 'read-data',
+-    id: Number(args.get('id')) // Safari changes ids after reload
+-  });
++  // Chrome restores this history entry, but the extension clears its tab-ID
++  // cache on startup. Keep the extracted article with this entry only.
++  const tab = await chrome.tabs.getCurrent();
++  const source = args.get('url');
++  const saved = history.state?.cymonkeyReader;
++  let obj;
++  if (!tab.incognito && saved?.source === source && saved.article?.content) {
++    obj = saved.article;
++  }
++  else {
++    obj = await chrome.runtime.sendMessage({cmd: 'read-data', id: tab.id});
++    if (obj && !tab.incognito) {
++      try {
++        history.replaceState({...history.state, cymonkeyReader: {source, article: obj}}, '');
++      }
++      catch (error) {
++        // Chrome may reject very large history entries. Keep the reader usable.
++        console.warn('Could not save article for session restore', error);
++      }
++    }
++  }
+ 
+   if (obj === false) {
+     document.getElementById('content').dataset.msg = chrome.i18n.getMessage('rd_warning_2') + '\n\n' + args.get('url');
+@@ -1046,7 +1062,7 @@
+     return;
+   }
+   // set referer
+-  await remote().catch(e => console.error('cannot set referer', e));
++  await remote(tab.id).catch(e => console.error('cannot set referer', e));
+ 
+   article = obj;
+   document.body.dataset.lang = article.lang;

@@ -8,9 +8,14 @@ ext browser adapters perform the browser-specific steps, so install and trust
 the adapter for your browser first:
 
 ```sh
-cymy adapters install --source /path/to/ext/adapters/chrome
+cymy adapters install --source /path/to/chrome-darwin-arm64.ctxadapter
 cymy adapters trust chrome
 ```
+
+Use the platform package from the browser adapter repository, [xallet/tab](https://github.com/xallet/tab).
+Cymonkey also accepts a ready-to-run adapter directory with its original `ext.json` and native helper.
+For HTTPS packages, supply the published archive digest with `--sha256`.
+
 
 `--browser` is the adapter name (`chrome`, `edge`, `firefox`, `safari`, ...).
 Session-only `--headless` is no longer a flag; the adapter decides how a
@@ -89,6 +94,37 @@ The ZIP command is useful for review and for Chrome's unpacked install flow.
 To produce a signed artifact, use `extension sign` or `extension build-safari`
 below. These commands run on the machine running `cymy` with that user's tools
 and signing identity. They do not install or publish the extension.
+
+### Restore Reader View 0.9.0 in Chrome
+
+For an unpacked Chrome build of Reader View 0.9.0, apply the
+[session restore patch](../etc/reader-view/0.9.0-chrome-session-restore.patch)
+to a working copy before preparing it. From the Cymonkey repository root, run
+
+```sh
+patch -d "$READER_SOURCE" -p1 -i "$PWD/etc/reader-view/0.9.0-chrome-session-restore.patch"
+cymy extension prepare --browser chrome --source "$READER_SOURCE"
+```
+
+Use the prepared revision for the unpacked install. Open an article in Reader
+View once and quit Chrome with that tab selected. With Chrome configured to
+restore the previous session (or launched with `--restore-last-session`),
+the reader can recover the extracted article from the tab’s history entry.
+The patch stores article content in the local Chrome session and skips private
+tabs. Chrome’s history-entry size limit can prevent very large articles from
+being saved.
+
+### Restore Firefox Reader View per tab
+
+In the target Firefox profile, enable **Settings → General → Startup → Open
+previous windows and tabs**. On an eligible article, select **Enter Reader
+View** in the address bar and leave the tab open. Firefox restores its built-in
+reader with the session. Other tabs on the same site can stay in normal view.
+
+To verify through Open Computer Use, call `get_app_state` after restart. Look
+for the article body and the **Close Reader View** button in the restored tab.
+The built-in reader uses an `about:reader` URL. The separately installed
+Reader View add-on uses its own `moz-extension:` URL and settings.
 
 ### Optional signing and bundling
 
@@ -351,3 +387,44 @@ remote authenticated tool bridge is not yet available.
 
 For adapter behavior and platform limits, see the
 [browser extension manager reference](browser-extension-installation.md).
+
+## Delegate native installation UI to a separate Codex agent
+
+Install and trust the `codex` adapter from `xallet/tab`. Use
+`cymy computer-use tools` to list executable paths observed by ext Ledger.
+Set `EXT_LEDGER_LIBRARY` to the native ext Ledger library if your installation
+does not supply it alongside `cymy` in `ext-lib`.
+
+On macOS, `--computer-agent codex` selects Codex Computer Use (Sky) from
+the desktop installation under `CODEX_HOME/computer-use`. `CODEX_HOME` defaults
+to `~/.codex`. For command-line providers on PATH, select
+`codex+cua-driver`, `codex+agent-desktop`, or `codex+open-computer-use`.
+Each selection launches Codex through the trusted ext adapter and supplies
+the chosen desktop provider as an MCP server.
+Each provider controls its own app permissions. For Sky, Cymonkey starts a Codex
+app-server session with on-request approval. When Sky asks to control an app,
+Cymonkey shows its request in a macOS dialog. Choose **Allow** to proceed or
+**Decline** to refuse. Sky can reuse an existing grant.
+
+Add `--computer-agent codex` to `cymy extension install` to delegate when the
+browser adapter reports `awaiting-browser-action`. The adapter verifies the
+installation after restart. To request a separate computer-use task directly:
+
+```sh
+cymy computer-use run --agent codex --task 'Read the title of the active Firefox tab.'
+```
+
+### Connect a viewer or SDK directly
+
+An MCP client can start `cymy computer-use mcp --provider agent-desktop` or
+`cymy computer-use mcp --provider open-computer-use` as its stdio server.
+This path needs the provider executable and ext Ledger. Keep the connection
+open across observation and action so the provider can resolve element references.
+
+For Vercel Labs’ [agent-desktop](https://github.com/vercel-labs/agent-desktop),
+list tools, call `desktop_snapshot` for the target window, click a returned
+reference with `desktop_click`, then take another snapshot to verify the change.
+For [Open Computer Use](https://github.com/iFurySt/open-computer-use), call
+`get_app_state`, use the returned element index with `click`, and read the
+app state again. The provider advertises the precise arguments and available
+tools through `tools/list`. Screenshots and tool errors pass through to the client.

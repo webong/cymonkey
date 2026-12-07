@@ -27,7 +27,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("cymy requires a command: validate, run, observe, modules, browser, extension, userscript, bookmarklet, display, content, device, operator, plugins, adapters, or cookies")
+		return errors.New("cymy requires a command: validate, run, observe, modules, browser, computer-use, extension, userscript, bookmarklet, display, content, device, operator, plugins, adapters, or cookies")
 	}
 	switch args[0] {
 	case "validate":
@@ -38,6 +38,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return observe(args[1:], stdout)
 	case "modules":
 		return modulesCommand(args[1:], stdout, stderr)
+	case "computer-use":
+		return computerUseCommand(args[1:], stdout)
 	case "extension":
 		return extensionCommand(args[1:], stdout)
 	case "userscript":
@@ -185,6 +187,7 @@ Commands:
   observe                 Capture a display and interpret its content
   modules                 Discover or retrieve reviewed display modules
   adapters                Install and trust the ext browser adapters
+  computer-use            Discover desktop tools, serve MCP, or delegate a task
   browser                 Discover local browser targets
   extension               Manage caller-supplied browser extension packages
   userscript              Store and replay approved extension-free userscripts
