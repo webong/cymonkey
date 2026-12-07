@@ -11,7 +11,8 @@ let package = Package(
         .executable(name: "cymonkey-macos-helper", targets: ["CymonkeyMacOSHelper"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/webong/ext.git", revision: "ebf75f16dcf4b3cd9a8468f6a06fd46debbce4df"),
+        // SwiftPM consumes the generated dist/ext-macos tree for Ext 0.3.0.
+        .package(url: "https://github.com/webong/ext.git", revision: "42df57b81ff5a177af721a97fb85d8cdd65bcc95"),
     ],
     targets: [
         .executableTarget(name: "CymonkeyDeviceAudio", dependencies: [
@@ -32,7 +33,10 @@ let package = Package(
         ),
         .testTarget(
             name: "CymonkeyMacOSRuntimeTests",
-            dependencies: ["CymonkeyMacOSRuntime"]
+            dependencies: [
+                "CymonkeyMacOSRuntime",
+                .product(name: "ExtSystem", package: "ext"),
+            ]
         ),
         .testTarget(
             name: "MacOSWebViewScriptsTests",

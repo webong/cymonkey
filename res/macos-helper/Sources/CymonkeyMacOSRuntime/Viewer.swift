@@ -1,13 +1,13 @@
-import ApplicationServices
 import AppKit
 import CoreGraphics
+import ExtSystem
 import Foundation
 import CryptoKit
 
 public struct ViewerSurface: Codable, Equatable, Sendable {
     public let id: String
     public let processId: Int32
-    public let windowId: UInt32
+    public let windowId: String
     public let label: String?
     public let x: Int
     public let y: Int
@@ -33,216 +33,265 @@ public struct ViewerCapture: Codable, Equatable, Sendable {
     }
 }
 
+public enum ViewerInput: Equatable, Sendable {
+    case move(x: Int, y: Int)
+    case click(x: Int, y: Int, button: String)
+    case drag(startX: Int, startY: Int, endX: Int, endY: Int)
+    case scroll(x: Int, y: Int, deltaY: Int)
+    case type(String)
+    case press(String)
+}
+
+@MainActor
 public protocol ViewerProviding: Sendable {
     var captureAuthorized: Bool { get }
     var inputAuthorized: Bool { get }
     func surfaces() -> [ViewerSurface]
-    func capture(surfaceId: String) throws -> ViewerCapture
-    func move(surfaceId: String, x: Int, y: Int) throws
-    func click(surfaceId: String, x: Int, y: Int, button: String) throws
-    func drag(surfaceId: String, startX: Int, startY: Int, endX: Int, endY: Int) throws
-    func scroll(surfaceId: String, x: Int, y: Int, deltaY: Int) throws
-    func type(surfaceId: String, text: String) throws
-    func press(surfaceId: String, key: String) throws
+    func capture(surfaceId: String) async throws -> ViewerCapture
+    func input(surfaceId: String, captureId: String, action: ViewerInput) throws -> NativeTargetReference
 }
 
-public protocol SnapshotViewerProviding: ViewerProviding {
-    func validateCapture(id: String, surfaceId: String) throws -> NativeTargetReference
-    func capturePoint(id: String, surfaceId: String, x: Int, y: Int) throws -> (Int, Int)
+// The SDK driver receives only a checked window and already-local coordinates.
+// It has no Cymonkey policy, attachment, or receipt state.
+@MainActor
+protocol ViewerWindowDriving: Sendable {
+    var supportsCapture: Bool { get }
+    func windows() throws -> [WindowInfo]
+    func capture(_ window: WindowInfo, options: SurfaceCaptureOptions) async throws -> SurfaceCapture
+    func input(_ action: ViewerInput, window: WindowInfo) throws
 }
 
-public final class SystemViewerProvider: SnapshotViewerProviding, @unchecked Sendable {
+@MainActor
+private final class ExtViewerWindowDriver: ViewerWindowDriving {
+    private lazy var observer = SystemSurfaceObserver()
+    private lazy var controller = SystemSurfaceController(options: try! SurfaceControlOptions(maxTextLength: 1_000_000))
+
+    nonisolated init() {}
+
+    var supportsCapture: Bool {
+        if #available(macOS 14.0, *) { return true }
+        return false
+    }
+
+    func windows() throws -> [WindowInfo] { try observer.observe().windows }
+
+    func capture(_ window: WindowInfo, options: SurfaceCaptureOptions) async throws -> SurfaceCapture {
+        guard #available(macOS 14.0, *) else { throw RuntimeError.unavailable("viewer capture requires macOS 14 or newer") }
+        return try await controller.capture(window: window, options: options)
+    }
+
+    func input(_ action: ViewerInput, window: WindowInfo) throws {
+        switch action {
+        case .move(let x, let y):
+            try controller.move(window: window, x: x, y: y)
+        case .click(let x, let y, let button):
+            guard let button = SurfacePointerButton(rawValue: button) else { throw SurfaceControlError.invalidInput }
+            try controller.click(window: window, x: x, y: y, button: button)
+        case .drag(let startX, let startY, let endX, let endY):
+            try controller.drag(window: window, from: SurfacePoint(x: startX, y: startY), to: SurfacePoint(x: endX, y: endY))
+        case .scroll(let x, let y, let deltaY):
+            try controller.scroll(window: window, x: x, y: y, deltaY: deltaY)
+        case .type(let value):
+            try controller.type(window: window, text: value)
+        case .press(let key):
+            try controller.press(window: window, key: key)
+        }
+    }
+}
+
+@MainActor
+public final class SystemViewerProvider: ViewerProviding {
+    typealias ProcessIdentity = (bundleID: String, generation: String, label: String?)
+    typealias Permissions = (capture: Bool, input: Bool)
+
+    private struct Capture {
+        let target: NativeTargetReference
+        let window: WindowInfo
+        let expires: UInt64
+        let width: Int
+        let height: Int
+    }
+
+    private static let maxPixels = 16_777_216
+    private static let maxBytes = 2 * 1024 * 1024
     private let allowedBundleIDs: Set<String>
     private let policy: ViewerPolicy
+    private let driver: ViewerWindowDriving
+    private let identity: @MainActor @Sendable (Int32) -> ProcessIdentity?
+    private let permissions: @MainActor @Sendable () -> Permissions
+    private let monotonicTime: @MainActor @Sendable () -> UInt64
     private let producerID = UUID().uuidString.lowercased()
-    private let lock = NSRecursiveLock()
-    private var captures: [String: (NativeTargetReference, ViewerSurface, UInt64, Int, Int)] = [:]
+    private var captures: [String: Capture] = [:]
 
-    public init(allowedBundleIDs: [String], policy: ViewerPolicy) {
-        self.allowedBundleIDs = Set(allowedBundleIDs)
-        self.policy = policy
-        if policy.promptForScreenCaptureConsent && policy.allowCapture {
+    public nonisolated convenience init(allowedBundleIDs: [String], policy: ViewerPolicy) {
+        self.init(allowedBundleIDs: allowedBundleIDs, policy: policy, driver: ExtViewerWindowDriver(),
+                  identity: { pid in
+                      guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
+                            let bundle = app.bundleIdentifier, let launch = app.launchDate else { return nil }
+                      let generation = "\(pid):\(String(format: "%.6f", launch.timeIntervalSince1970))"
+                      return (bundle, generation, app.localizedName)
+                  }, permissions: {
+                      let os = SystemPermissionObserver.observe()
+                      return (os.screenRecording.state == "ready", os.accessibility.state == "ready")
+                  })
+        if #available(macOS 14.0, *), policy.enabled && policy.promptForScreenCaptureConsent && policy.allowCapture {
             _ = CGRequestScreenCaptureAccess()
         }
     }
 
+    nonisolated init(allowedBundleIDs: [String], policy: ViewerPolicy, driver: ViewerWindowDriving,
+                     identity: @escaping @MainActor @Sendable (Int32) -> ProcessIdentity?,
+                     permissions: @escaping @MainActor @Sendable () -> Permissions,
+                     monotonicTime: @escaping @MainActor @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
+        self.allowedBundleIDs = Set(allowedBundleIDs)
+        self.policy = policy
+        self.driver = driver
+        self.identity = identity
+        self.permissions = permissions
+        self.monotonicTime = monotonicTime
+    }
+
     public var captureAuthorized: Bool {
-        policy.enabled && policy.allowCapture && CGPreflightScreenCaptureAccess()
+        policy.enabled && policy.allowCapture && driver.supportsCapture && permissions().capture
     }
 
     public var inputAuthorized: Bool {
-        policy.enabled && policy.allowInput && AXIsProcessTrusted()
+        // Input needs both independent OS grants: a fresh capture is mandatory.
+        guard policy.enabled && policy.allowCapture && policy.allowInput && driver.supportsCapture else { return false }
+        let os = permissions()
+        return os.capture && os.input
     }
 
     public func surfaces() -> [ViewerSurface] {
-        let allowedPIDs = Set(allowedBundleIDs.flatMap { bundleID in
-            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier)
-        })
-        guard !allowedPIDs.isEmpty,
-              let values = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
-            return []
-        }
-        return values.compactMap { value in
-            guard let pidValue = value[kCGWindowOwnerPID as String] as? NSNumber,
-                  let windowValue = value[kCGWindowNumber as String] as? NSNumber,
-                  allowedPIDs.contains(pid_t(pidValue.int32Value)),
-                  let bounds = value[kCGWindowBounds as String] as? [String: Any],
-                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-                  rect.width > 0, rect.height > 0 else { return nil }
-            let pid = pidValue.int32Value
-            let windowID = windowValue.uint32Value
-            return ViewerSurface(
-                id: "macos-viewer:\(pid)-\(windowID)", processId: pid, windowId: windowID,
-                label: value[kCGWindowName as String] as? String,
-                x: Int(rect.origin.x), y: Int(rect.origin.y), width: Int(rect.width), height: Int(rect.height)
-            )
+        guard policy.enabled, let windows = try? driver.windows() else { return [] }
+        return windows.compactMap { window in
+            guard let app = allowedIdentity(window) else { return nil }
+            let b = window.bounds
+            return ViewerSurface(id: surfaceID(window), processId: Int32(window.pid), windowId: window.id,
+                                 label: app.label, x: b.x, y: b.y, width: b.width, height: b.height)
         }.sorted { $0.id < $1.id }
     }
 
-    public func capture(surfaceId: String) throws -> ViewerCapture {
-        guard captureAuthorized else { throw RuntimeError.unavailable("Screen Recording consent is not granted") }
-        lock.lock(); defer { lock.unlock() }
-        let surface = try requireSurface(surfaceId)
-        let generation = try nativeProcessGeneration(surface.processId)
-        guard surface.width <= 16_777_216 / surface.height else { throw RuntimeError.denied("capture exceeds pixel ceiling") }
-        guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(surface.windowId), [.bestResolution, .boundsIgnoreFraming]) else {
-            throw RuntimeError.nativeFailure("display capture failed")
+    public func capture(surfaceId: String) async throws -> ViewerCapture {
+        guard captureAuthorized else { throw RuntimeError.unavailable("viewer capture is not supported or Screen Recording is not granted") }
+        let window = try requireWindow(surfaceId)
+        let options = try SurfaceCaptureOptions(maxPixels: Self.maxPixels, maxBytes: Self.maxBytes)
+        let image: SurfaceCapture
+        do { image = try await driver.capture(window, options: options) }
+        catch let error as SurfaceControlError { throw mapControlError(error) }
+        guard !Task.isCancelled else { throw RuntimeError.nativeFailure("native viewer capture was canceled") }
+        guard try requireWindow(surfaceId) == window else { throw RuntimeError.staleReference("capture target changed") }
+        guard captureAuthorized else { throw RuntimeError.unavailable("Screen Recording is no longer granted") }
+        guard image.format == "image/png", image.width > 0, image.height > 0,
+              image.width <= Self.maxPixels / image.height, !image.data.isEmpty, image.data.count <= Self.maxBytes else {
+            throw RuntimeError.denied("capture exceeds viewer limits or is not a PNG")
         }
-        guard image.width <= 16_777_216 / max(1, image.height), try requireSurface(surfaceId) == surface,
-              try nativeProcessGeneration(surface.processId) == generation else { throw RuntimeError.staleReference("capture target changed or exceeds pixel ceiling") }
-        let bitmap = NSBitmapImageRep(cgImage: image)
-        guard let data = bitmap.representation(using: .png, properties: [:]) else {
-            throw RuntimeError.nativeFailure("display capture encoding failed")
-        }
-        guard data.count <= 2 * 1024 * 1024 else { throw RuntimeError.denied("encoded capture exceeds control byte ceiling") }
-        let now = Date(); let id = UUID().uuidString.lowercased()
-        let target = NativeTargetReference(surfaceId: surfaceId, producerId: producerID, processGeneration: generation, windowId: String(surface.windowId))
-        captures = captures.filter { $0.value.2 > DispatchTime.now().uptimeNanoseconds }
+        let now = Date(), uptime = monotonicTime(), id = UUID().uuidString.lowercased()
+        let target = NativeTargetReference(surfaceId: surfaceId, producerId: producerID, processGeneration: window.processStartID, windowId: window.id)
+        captures = captures.filter { $0.value.expires > uptime }
         if captures.count >= 128 { captures.removeAll() }
-        captures[id] = (target, surface, DispatchTime.now().uptimeNanoseconds + 15_000_000_000, image.width, image.height)
-        return ViewerCapture(format: "image/png", width: image.width, height: image.height, base64Data: data.base64EncodedString(), captureId: id, target: target, observedAt: nativeTimestamp(now), expiresAt: nativeTimestamp(now.addingTimeInterval(15)), sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), coordinateSpace: "window-local-pixels")
+        captures[id] = Capture(target: target, window: window, expires: uptime + 15_000_000_000, width: image.width, height: image.height)
+        return ViewerCapture(format: image.format, width: image.width, height: image.height,
+                             base64Data: image.data.base64EncodedString(), captureId: id, target: target,
+                             observedAt: nativeTimestamp(now), expiresAt: nativeTimestamp(now.addingTimeInterval(15)),
+                             sha256: SHA256.hash(data: image.data).map { String(format: "%02x", $0) }.joined(),
+                             coordinateSpace: "window-local-pixels")
     }
 
-    public func move(surfaceId: String, x: Int, y: Int) throws {
-        let surface = try requireInputPoint(surfaceId: surfaceId, x: x, y: y)
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point(surface: surface, x: x, y: y), mouseButton: .left) else {
-            throw RuntimeError.nativeFailure("pointer move failed")
+    public func input(surfaceId: String, captureId: String, action: ViewerInput) throws -> NativeTargetReference {
+        guard inputAuthorized else { throw RuntimeError.unavailable("viewer input needs Screen Recording and Accessibility consent") }
+        guard let capture = captures[captureId], capture.target.surfaceId == surfaceId,
+              capture.expires > monotonicTime() else { throw RuntimeError.staleReference("capture target is expired or does not match") }
+        // Keep validation and dispatch on one actor without suspension. Ext
+        // also revalidates the exact observed window and its current focus.
+        _ = try requireWindow(surfaceId, matching: capture.window, forInput: true)
+        let mapped = try localInput(action, capture: capture)
+        do { try driver.input(mapped, window: capture.window) }
+        catch let error as SurfaceControlError { throw mapControlError(error) }
+        return capture.target
+    }
+
+    private func localInput(_ action: ViewerInput, capture: Capture) throws -> ViewerInput {
+        func point(_ x: Int, _ y: Int) throws -> (Int, Int) {
+            guard x >= 0, y >= 0, x < capture.width, y < capture.height else {
+                throw RuntimeError.denied("coordinates exceed captured image")
+            }
+            let b = capture.window.bounds
+            return (Int(floor(Double(x) * Double(b.width) / Double(capture.width))),
+                    Int(floor(Double(y) * Double(b.height) / Double(capture.height))))
         }
-        event.postToPid(pid_t(surface.processId))
-    }
 
-    public func click(surfaceId: String, x: Int, y: Int, button: String) throws {
-        let surface = try requireInputPoint(surfaceId: surfaceId, x: x, y: y)
-        let resolved: (CGMouseButton, CGEventType, CGEventType)
-        switch button.lowercased() {
-        case "", "left": resolved = (.left, .leftMouseDown, .leftMouseUp)
-        case "right": resolved = (.right, .rightMouseDown, .rightMouseUp)
-        case "middle": resolved = (.center, .otherMouseDown, .otherMouseUp)
-        default: throw RuntimeError.invalidRequest("unsupported pointer button")
+        switch action {
+        case .move(let x, let y):
+            let (x, y) = try point(x, y)
+            return .move(x: x, y: y)
+        case .click(let x, let y, let button):
+            let (x, y) = try point(x, y)
+            return .click(x: x, y: y, button: button.isEmpty ? "left" : button.lowercased())
+        case .drag(let startX, let startY, let endX, let endY):
+            let (sx, sy) = try point(startX, startY), (ex, ey) = try point(endX, endY)
+            return .drag(startX: sx, startY: sy, endX: ex, endY: ey)
+        case .scroll(let x, let y, let deltaY):
+            let (x, y) = try point(x, y)
+            return .scroll(x: x, y: y, deltaY: deltaY)
+        case .type(let text):
+            let limit = policy.maxTextLength == 0 ? 1_000_000 : policy.maxTextLength
+            guard text.count <= limit else { throw RuntimeError.denied("keyboard text exceeds viewer policy") }
+            return .type(text)
+        case .press(let key):
+            let normalized = normalizeKey(key)
+            guard !policy.blockedKeys.map(normalizeKey).contains(normalized) else { throw RuntimeError.denied("key is blocked by viewer policy") }
+            guard ["enter", "tab", "escape", "space", "left", "right", "down", "up", "backspace"].contains(normalized) else {
+                throw RuntimeError.invalidRequest("unsupported keyboard key")
+            }
+            return .press(normalized)
         }
-        let location = point(surface: surface, x: x, y: y)
-        guard let down = CGEvent(mouseEventSource: nil, mouseType: resolved.1, mouseCursorPosition: location, mouseButton: resolved.0),
-              let up = CGEvent(mouseEventSource: nil, mouseType: resolved.2, mouseCursorPosition: location, mouseButton: resolved.0) else {
-            throw RuntimeError.nativeFailure("pointer click failed")
+    }
+
+    // Cymonkey's existing "delete" action means backspace, not forward delete.
+    private func normalizeKey(_ key: String) -> String {
+        let name = key.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        return name == "delete" ? "backspace" : name
+    }
+
+    private func allowedIdentity(_ window: WindowInfo) -> ProcessIdentity? {
+        guard window.onScreen, window.bounds.width > 0, window.bounds.height > 0,
+              let pid = Int32(exactly: window.pid), let app = identity(pid),
+              allowedBundleIDs.contains(app.bundleID), app.generation == window.processStartID else { return nil }
+        return app
+    }
+
+    private func surfaceID(_ window: WindowInfo) -> String { "macos-viewer:\(window.id)" }
+
+    private func requireWindow(_ id: String, matching expected: WindowInfo? = nil, forInput: Bool = false) throws -> WindowInfo {
+        let windows: [WindowInfo]
+        do { windows = try driver.windows() }
+        catch { throw RuntimeError.nativeFailure("native window discovery failed") }
+        let matches = windows.filter { surfaceID($0) == id }
+        guard matches.count == 1, let window = matches.first, allowedIdentity(window) != nil,
+              expected == nil || expected == window else { throw RuntimeError.staleReference("viewer surface is unavailable or stale") }
+        // Ext's focus check uses AX bounds. Do not post to the PID when two
+        // discovered windows could satisfy that same check.
+        if forInput && windows.contains(where: { other in
+            guard other.id != window.id, other.pid == window.pid, other.onScreen else { return false }
+            let a = other.bounds, b = window.bounds
+            return abs(Double(a.x) - Double(b.x)) < 2 && abs(Double(a.y) - Double(b.y)) < 2
+                && abs(Double(a.width) - Double(b.width)) < 2 && abs(Double(a.height) - Double(b.height)) < 2
+        }) {
+            throw RuntimeError.denied("selected window focus cannot be distinguished")
         }
-        down.postToPid(pid_t(surface.processId)); up.postToPid(pid_t(surface.processId))
+        return window
     }
 
-    public func drag(surfaceId: String, startX: Int, startY: Int, endX: Int, endY: Int) throws {
-        let surface = try requireInputPoint(surfaceId: surfaceId, x: startX, y: startY)
-        guard endX >= 0, endY >= 0, endX < surface.width, endY < surface.height else { throw RuntimeError.denied("drag endpoint exceeds surface") }
-        let start = point(surface: surface, x: startX, y: startY)
-        let end = point(surface: surface, x: endX, y: endY)
-        guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left),
-              let dragged = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: end, mouseButton: .left),
-              let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left) else {
-            throw RuntimeError.nativeFailure("pointer drag failed")
+    private func mapControlError(_ error: SurfaceControlError) -> RuntimeError {
+        switch error {
+        case .invalidLimit, .invalidInput: return .invalidRequest("invalid viewer input")
+        case .permissionDenied: return .unavailable("native viewer permission is unavailable")
+        case .staleReference: return .staleReference("viewer target changed before native dispatch")
+        case .notFocused: return .denied("selected window does not have the required focus")
+        case .captureTooLarge: return .denied("capture exceeds viewer limits")
+        case .unsupported: return .unavailable("native input to the selected window is unsupported")
+        case .nativeFailure, .timeout, .canceled: return .nativeFailure("native viewer operation did not complete")
         }
-        down.postToPid(pid_t(surface.processId)); dragged.postToPid(pid_t(surface.processId)); up.postToPid(pid_t(surface.processId))
-    }
-
-    public func scroll(surfaceId: String, x: Int, y: Int, deltaY: Int) throws {
-        let surface = try requireInputPoint(surfaceId: surfaceId, x: x, y: y)
-        guard deltaY >= Int(Int32.min), deltaY <= Int(Int32.max) else { throw RuntimeError.invalidRequest("scroll delta exceeds integer range") }
-        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(deltaY), wheel2: 0, wheel3: 0) else {
-            throw RuntimeError.nativeFailure("pointer scroll failed")
-        }
-        event.location = point(surface: surface, x: x, y: y)
-        event.postToPid(pid_t(surface.processId))
-    }
-
-    public func type(surfaceId: String, text: String) throws {
-        let surface = try requireSurface(surfaceId)
-        try requireFocusedWindow(surface)
-        try requireInput()
-        guard policy.maxTextLength == 0 || text.count <= policy.maxTextLength else { throw RuntimeError.denied("keyboard text exceeds viewer policy") }
-        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else {
-            throw RuntimeError.nativeFailure("keyboard input failed")
-        }
-        let characters = Array(text.utf16)
-        down.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
-        up.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
-        down.postToPid(pid_t(surface.processId)); up.postToPid(pid_t(surface.processId))
-    }
-
-    public func press(surfaceId: String, key: String) throws {
-        let surface = try requireSurface(surfaceId)
-        try requireFocusedWindow(surface)
-        try requireInput()
-        let normalized = key.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !policy.blockedKeys.map({ $0.lowercased() }).contains(normalized) else { throw RuntimeError.denied("key is blocked by viewer policy") }
-        let keys: [String: CGKeyCode] = ["enter": 36, "tab": 48, "escape": 53, "space": 49, "left": 123, "right": 124, "down": 125, "up": 126, "delete": 51]
-        guard let code = keys[normalized], let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true), let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
-            throw RuntimeError.invalidRequest("unsupported keyboard key")
-        }
-        down.postToPid(pid_t(surface.processId)); up.postToPid(pid_t(surface.processId))
-    }
-
-    public func validateCapture(id: String, surfaceId: String) throws -> NativeTargetReference {
-        lock.lock(); defer { lock.unlock() }
-        guard let value = captures[id], value.0.surfaceId == surfaceId,
-              value.2 > DispatchTime.now().uptimeNanoseconds,
-              try requireSurface(surfaceId) == value.1,
-              try nativeProcessGeneration(value.1.processId) == value.0.processGeneration else { throw RuntimeError.staleReference("capture target or geometry is expired or changed") }
-        return value.0
-    }
-
-    public func capturePoint(id: String, surfaceId: String, x: Int, y: Int) throws -> (Int, Int) {
-        lock.lock(); defer { lock.unlock() }
-        _ = try validateCapture(id: id, surfaceId: surfaceId)
-        guard let value = captures[id], x >= 0, y >= 0, x < value.3, y < value.4 else {
-            throw RuntimeError.denied("coordinates exceed captured image")
-        }
-        // Captures use pixels; CG window geometry and input use desktop points.
-        return (Int(floor(Double(x) * Double(value.1.width) / Double(value.3))),
-                Int(floor(Double(y) * Double(value.1.height) / Double(value.4))))
-    }
-
-    private func requireInput() throws { guard inputAuthorized else { throw RuntimeError.unavailable("Accessibility consent is not granted") } }
-    private func requireInputPoint(surfaceId: String, x: Int, y: Int) throws -> ViewerSurface {
-        try requireInput(); let surface = try requireSurface(surfaceId)
-        guard x >= 0, y >= 0, x < surface.width, y < surface.height else { throw RuntimeError.denied("coordinates exceed viewer surface bounds") }
-        return surface
-    }
-    private func point(surface: ViewerSurface, x: Int, y: Int) -> CGPoint { CGPoint(x: surface.x + x, y: surface.y + y) }
-    private func requireSurface(_ surfaceId: String) throws -> ViewerSurface {
-        guard let surface = surfaces().first(where: { $0.id == surfaceId }) else { throw RuntimeError.staleReference("viewer surface is unavailable or stale") }; return surface
-    }
-    private func requireFocusedWindow(_ surface: ViewerSurface) throws {
-        let root = AXUIElementCreateApplication(surface.processId)
-        AXUIElementSetMessagingTimeout(root, 0.25)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(root, kAXFocusedWindowAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { throw RuntimeError.unavailable("focused target window cannot be verified") }
-        let window = value as! AXUIElement
-        var position: CFTypeRef?; var size: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
-              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
-              let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { throw RuntimeError.unavailable("focused window bounds unavailable") }
-        var point = CGPoint.zero; var dimensions = CGSize.zero
-        guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
-              abs(point.x - Double(surface.x)) < 1, abs(point.y - Double(surface.y)) < 1,
-              abs(dimensions.width - Double(surface.width)) < 1, abs(dimensions.height - Double(surface.height)) < 1 else { throw RuntimeError.denied("selected window is not the application's focused window") }
     }
 }

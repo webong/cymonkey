@@ -36,14 +36,14 @@ public actor CymonkeyRuntime {
         }
     }
 
-    public func handle(_ request: ControlRequest) -> ControlResponse {
+    public func handle(_ request: ControlRequest) async -> ControlResponse {
         do {
             let result: JSONValue
             switch request.method {
             case "hello": result = hello()
-            case "capabilities": result = try encodeToJSON(capabilities())
-            case "describe": result = describe()
-            case "act": result = try act(request.params)
+            case "capabilities": result = try await encodeToJSON(capabilities())
+            case "describe": result = await describe()
+            case "act": result = try await act(request.params)
             case "events": result = try readEvents(request.params)
             default: throw RuntimeError.invalidRequest("unsupported Cymonkey method")
             }
@@ -55,7 +55,7 @@ public actor CymonkeyRuntime {
         }
     }
 
-    public func capabilities() -> [Capability] {
+    public func capabilities() async -> [Capability] {
         var result: [Capability] = []
         if !configuration.appleEventCommands.isEmpty {
             result.append(Capability(
@@ -111,11 +111,13 @@ public actor CymonkeyRuntime {
                 ))
             }
         }
-        if let viewer, viewer.captureAuthorized {
+        if viewer != nil {
             result.append(Capability(name: "display.describe", description: "Describe an allowlisted desktop viewer surface.", driver: "macos-viewer", effect: "read", required: ["surfaceId"], runtime: "macos-viewer"))
+        }
+        if let viewer, await viewer.captureAuthorized {
             result.append(Capability(name: "display.capture", description: "Capture an allowlisted desktop viewer surface.", driver: "macos-viewer", effect: "read", required: ["surfaceId"], runtime: "macos-viewer"))
         }
-        if let viewer, viewer.inputAuthorized {
+        if let viewer, await viewer.inputAuthorized {
             for name in ["pointer.move", "pointer.click", "pointer.drag", "pointer.scroll", "keyboard.type", "keyboard.press"] {
                 result.append(Capability(name: name, description: "Inject policy-bounded input into an allowlisted viewer surface.", driver: "macos-viewer", effect: "write", required: ["surfaceId", "captureId"], additionalProperties: true, runtime: "macos-viewer"))
             }
@@ -148,7 +150,7 @@ public actor CymonkeyRuntime {
         ])
     }
 
-    private func describe() -> JSONValue {
+    private func describe() async -> JSONValue {
         var surfaces = runningSurfaces().map { surface in
             JSONValue.object([
                 "id": .string(surface.id),
@@ -163,11 +165,11 @@ public actor CymonkeyRuntime {
             ])
         }
         if let viewer {
-            surfaces.append(contentsOf: viewer.surfaces().map { surface in
+            surfaces.append(contentsOf: (await viewer.surfaces()).map { surface in
                 .object([
                     "id": .string(surface.id), "domain": .string("viewer"), "runtime": .string("macos-viewer"), "kind": .string("viewport"),
                     "label": surface.label.map(JSONValue.string) ?? .null,
-                    "properties": .object(["processId": .number(Double(surface.processId)), "windowId": .number(Double(surface.windowId)), "x": .number(Double(surface.x)), "y": .number(Double(surface.y)), "width": .number(Double(surface.width)), "height": .number(Double(surface.height))]),
+                    "properties": .object(["processId": .number(Double(surface.processId)), "windowId": .string(surface.windowId), "x": .number(Double(surface.x)), "y": .number(Double(surface.y)), "width": .number(Double(surface.width)), "height": .number(Double(surface.height))]),
                 ])
             })
         }
@@ -178,14 +180,14 @@ public actor CymonkeyRuntime {
             "consent": .object([
                 "accessibility": .string(accessibility?.authorized == true ? "granted" : "unavailable"),
                 "automation": .string("per-command"),
-                "screenCapture": .string(viewer?.captureAuthorized == true ? "granted" : "unavailable"),
+                "screenCapture": .string(await viewer?.captureAuthorized == true ? "granted" : "unavailable"),
             ]),
         ])
     }
 
-    private func act(_ params: JSONValue) throws -> JSONValue {
+    private func act(_ params: JSONValue) async throws -> JSONValue {
         let action = try decode(ActionRequest.self, from: params)
-        guard var input = action.input.objectValue else {
+        guard let input = action.input.objectValue else {
             throw RuntimeError.invalidRequest("Cymonkey action input must be an object")
         }
         if input["observationId"] != nil {
@@ -197,17 +199,6 @@ public actor CymonkeyRuntime {
             let observationID = try requiredString(input, "observationId")
             try observer.validateObservation(id: observationID, target: target)
             try observer.validateElement(observationId: observationID, elementId: requiredString(input, "elementId"))
-        }
-        var captureTarget: NativeTargetReference?
-        if ["pointer.move", "pointer.click", "pointer.drag", "pointer.scroll", "keyboard.type", "keyboard.press"].contains(action.name), let snapshots = viewer as? SnapshotViewerProviding {
-            let captureID = try requiredString(input, "captureId")
-            let surfaceID = try requiredString(input, "surfaceId")
-            captureTarget = try snapshots.validateCapture(id: captureID, surfaceId: surfaceID)
-            let pairs = action.name == "pointer.drag" ? [("startX", "startY"), ("endX", "endY")] : (action.name.hasPrefix("pointer.") ? [("x", "y")] : [])
-            for (xKey, yKey) in pairs {
-                let point = try snapshots.capturePoint(id: captureID, surfaceId: surfaceID, x: requiredInt(input, xKey), y: requiredInt(input, yKey))
-                input[xKey] = .number(Double(point.0)); input[yKey] = .number(Double(point.1))
-            }
         }
         let result: JSONValue
         switch action.name {
@@ -271,37 +262,24 @@ public actor CymonkeyRuntime {
         case "display.describe":
             guard let viewer else { throw RuntimeError.unavailable("viewer backend is unavailable") }
             let surfaceID = try requiredString(input, "surfaceId")
-            guard let surface = viewer.surfaces().first(where: { $0.id == surfaceID }) else { throw RuntimeError.staleReference("viewer surface is unavailable or stale") }
+            guard let surface = (await viewer.surfaces()).first(where: { $0.id == surfaceID }) else {
+                throw RuntimeError.staleReference("viewer surface is unavailable or stale")
+            }
             result = .object(["surfaceId": .string(surface.id), "width": .number(Double(surface.width)), "height": .number(Double(surface.height)), "coordinateSpace": .string("window-local")])
         case "display.capture":
             guard let viewer else { throw RuntimeError.unavailable("viewer backend is unavailable") }
-            let capture = try viewer.capture(surfaceId: try requiredString(input, "surfaceId"))
-            result = try encodeToJSON(capture)
-        case "pointer.move":
+            result = try await encodeToJSON(viewer.capture(surfaceId: requiredString(input, "surfaceId")))
+        case "pointer.move", "pointer.click", "pointer.drag", "pointer.scroll", "keyboard.type", "keyboard.press":
             guard let viewer else { throw RuntimeError.unavailable("viewer backend is unavailable") }
-            try viewer.move(surfaceId: try requiredString(input, "surfaceId"), x: try requiredInt(input, "x"), y: try requiredInt(input, "y")); result = .object(["ok": .bool(true)])
-        case "pointer.click":
-            guard let viewer else { throw RuntimeError.unavailable("viewer backend is unavailable") }
-            try viewer.click(surfaceId: try requiredString(input, "surfaceId"), x: try requiredInt(input, "x"), y: try requiredInt(input, "y"), button: input["button"]?.stringValue ?? "left"); result = .object(["ok": .bool(true)])
-        case "pointer.drag":
-            guard let viewer else { throw RuntimeError.unavailable("viewer backend is unavailable") }
-            try viewer.drag(surfaceId: try requiredString(input, "surfaceId"), startX: try requiredInt(input, "startX"), startY: try requiredInt(input, "startY"), endX: try requiredInt(input, "endX"), endY: try requiredInt(input, "endY")); result = .object(["ok": .bool(true)])
-        case "pointer.scroll":
-            guard let viewer else { throw RuntimeError.unavailable("viewer backend is unavailable") }
-            try viewer.scroll(surfaceId: try requiredString(input, "surfaceId"), x: try requiredInt(input, "x"), y: try requiredInt(input, "y"), deltaY: try requiredInt(input, "deltaY")); result = .object(["ok": .bool(true)])
-        case "keyboard.type":
-            guard let viewer else { throw RuntimeError.unavailable("viewer backend is unavailable") }
-            let text = try requiredString(input, "text")
-            try viewer.type(surfaceId: try requiredString(input, "surfaceId"), text: text)
-            result = .object(["ok": .bool(true)])
-        case "keyboard.press":
-            guard let viewer else { throw RuntimeError.unavailable("viewer backend is unavailable") }
-            try viewer.press(surfaceId: try requiredString(input, "surfaceId"), key: try requiredString(input, "key")); result = .object(["ok": .bool(true)])
+            let surfaceID = try requiredString(input, "surfaceId")
+            let captureID = try requiredString(input, "captureId")
+            let target = try await viewer.input(surfaceId: surfaceID, captureId: captureID, action: viewerInput(action.name, input))
+            return .object(["id": .string(UUID().uuidString.lowercased()), "action": .string(action.name),
+                            "target": try encodeToJSON(target), "observationId": .string(captureID),
+                            "dispatch": .string("dispatched"), "verification": .string("unknown"),
+                            "occurredAt": .string(nativeTimestamp(Date())), "output": .object(["ok": .bool(true)])])
         default:
             throw RuntimeError.denied("Cymonkey capability was not advertised")
-        }
-        if let target = captureTarget {
-            return .object(["id": .string(UUID().uuidString.lowercased()), "action": .string(action.name), "target": try encodeToJSON(target), "observationId": input["captureId"] ?? .null, "dispatch": .string("dispatched"), "verification": .string("unknown"), "occurredAt": .string(nativeTimestamp(Date())), "output": result])
         }
         if let observationID = input["observationId"]?.stringValue, let target = input["target"] {
             return .object(["id": .string(UUID().uuidString.lowercased()), "action": .string(action.name), "target": target, "observationId": .string(observationID), "dispatch": .string("dispatched"), "verification": .string("unknown"), "occurredAt": .string(nativeTimestamp(Date())), "output": result])
@@ -389,6 +367,28 @@ public actor CymonkeyRuntime {
             throw RuntimeError.staleReference("application surface is unavailable or stale")
         }
         return bundleID
+    }
+}
+
+private func viewerInput(_ name: String, _ input: [String: JSONValue]) throws -> ViewerInput {
+    switch name {
+    case "pointer.move":
+        return try .move(x: requiredInt(input, "x"), y: requiredInt(input, "y"))
+    case "pointer.click":
+        let button = input["button"]?.stringValue
+        guard input["button"] == nil || button != nil else { throw RuntimeError.invalidRequest("button must be a string") }
+        return try .click(x: requiredInt(input, "x"), y: requiredInt(input, "y"), button: button ?? "left")
+    case "pointer.drag":
+        return try .drag(startX: requiredInt(input, "startX"), startY: requiredInt(input, "startY"),
+                         endX: requiredInt(input, "endX"), endY: requiredInt(input, "endY"))
+    case "pointer.scroll":
+        return try .scroll(x: requiredInt(input, "x"), y: requiredInt(input, "y"), deltaY: requiredInt(input, "deltaY"))
+    case "keyboard.type":
+        return try .type(requiredString(input, "text"))
+    case "keyboard.press":
+        return try .press(requiredString(input, "key"))
+    default:
+        throw RuntimeError.denied("unsupported viewer input")
     }
 }
 
