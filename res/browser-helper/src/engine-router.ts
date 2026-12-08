@@ -1,7 +1,10 @@
 import type {createTabRouter} from './tabs.js';
 
-export type EngineDelivery = 'page-runtime' | 'augmentation-package' | 'sandbox';
+import {createReaderViewHandler, type ReaderViewDriver} from './reader-view.js';
+
+export type EngineDelivery = 'page-runtime' | 'augmentation-package' | 'sandbox' | 'viewer';
 export type EngineRouterDependencies = {
+  readerView?: ReaderViewDriver;
   tabs: ReturnType<typeof createTabRouter>;
   executeMainWorld: (tabId: number, request: unknown) => Promise<unknown>;
   onComplete?: (event: {tabId: number; augmentationId?: string; sandboxId?: string; delivery: EngineDelivery}) => void | Promise<void>;
@@ -14,13 +17,16 @@ export function createEngineRouter(dependencies: EngineRouterDependencies) {
   if (!dependencies?.tabs?.resolve || !dependencies.tabs.send || typeof dependencies.executeMainWorld !== 'function') {
     throw new Error('engine router dependencies are incomplete');
   }
+  const viewer = createReaderViewHandler(dependencies.readerView);
   return {
     async call(input: {request: unknown; target?: {tabId?: number}; augmentationId?: string; delivery?: EngineDelivery; sandboxId?: string}) {
       const delivery = input?.delivery ?? 'page-runtime';
-      if (!['page-runtime', 'augmentation-package', 'sandbox'].includes(delivery)) throw new Error('unsupported engine delivery');
+      if (!['page-runtime', 'augmentation-package', 'sandbox', 'viewer'].includes(delivery)) throw new Error('unsupported engine delivery');
       const tab = await dependencies.tabs.resolve(input.target);
       let result: unknown;
-      if (delivery === 'sandbox') {
+      if (delivery === 'viewer') {
+        result = await viewer(tab.id, input.request);
+      } else if (delivery === 'sandbox') {
         if (!valid(input.augmentationId) || !valid(input.sandboxId)) throw new Error('sandbox delivery requires valid augmentation and sandbox IDs');
         result = await dependencies.tabs.send({tabId: tab.id}, 'cymonkey.display.sandbox', 'call', {
           augmentationId: input.augmentationId, id: input.sandboxId, request: input.request,

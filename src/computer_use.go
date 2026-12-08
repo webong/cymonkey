@@ -11,8 +11,9 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
-	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,6 +26,29 @@ import (
 
 // These providers all serve a stateful MCP connection with the "mcp" subcommand.
 var desktopProviders = []string{"cua-driver", "agent-desktop", "open-computer-use"}
+
+// Host-configured executables are resolved by Ledger. Arguments are passed
+// directly to the selected program, including an empty list for stdio servers.
+func computerProviderArgs() (map[string][]string, error) {
+	providers := make(map[string][]string)
+	for _, name := range desktopProviders {
+		providers[name] = []string{"mcp"}
+	}
+	if raw := os.Getenv("CYMONKEY_COMPUTER_PROVIDERS"); raw != "" {
+		var custom map[string][]string
+		if err := json.Unmarshal([]byte(raw), &custom); err != nil || custom == nil {
+			return nil, errors.New("CYMONKEY_COMPUTER_PROVIDERS must be a JSON object mapping executable names to argument lists")
+		}
+		valid := regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+		for name, args := range custom {
+			if !valid.MatchString(name) || name == "codex" || name == "codex-sky" || args == nil {
+				return nil, fmt.Errorf("invalid computer-use provider configuration for %q", name)
+			}
+			providers[name] = args
+		}
+	}
+	return providers, nil
+}
 
 // Ledger observes executable presence. Desktop permissions and tool availability
 // inside a particular agent session can only be established by that session.
@@ -60,7 +84,16 @@ func computerPrograms(ctx context.Context) ([]ledger.Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	programs, err := lib.ScanPrograms(ctx, append([]string{"codex"}, desktopProviders...), os.Getenv("PATH"))
+	providers, err := computerProviderArgs()
+	if err != nil {
+		return nil, err
+	}
+	names := []string{"codex"}
+	for name := range providers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	programs, err := lib.ScanPrograms(ctx, names, os.Getenv("PATH"))
 	if err != nil || runtime.GOOS != "darwin" {
 		return programs, err
 	}
@@ -85,18 +118,23 @@ func computerPrograms(ctx context.Context) ([]ledger.Program, error) {
 }
 
 type computerAgent struct {
-	adapter  *adapter.Adapter
-	codex    ledger.Program
-	provider ledger.Program
+	adapter      *adapter.Adapter
+	codex        ledger.Program
+	provider     ledger.Program
+	providerArgs []string
 }
 
 func resolveComputerAgent(ctx context.Context, name string) (*computerAgent, error) {
+	providers, err := computerProviderArgs()
+	if err != nil {
+		return nil, err
+	}
 	backend := "codex-sky"
 	if name != "codex" && name != "codex-sky" {
 		var found bool
 		backend, found = strings.CutPrefix(name, "codex+")
-		if !found || !slices.Contains(desktopProviders, backend) {
-			return nil, fmt.Errorf("unknown computer agent %q (use codex or codex+PROVIDER with %s)", name, strings.Join(desktopProviders, ", "))
+		if _, ok := providers[backend]; !found || !ok {
+			return nil, fmt.Errorf("unknown computer agent %q (use codex or codex+PROVIDER with a configured provider)", name)
 		}
 	}
 	store := browserHost().Store()
@@ -114,7 +152,7 @@ func resolveComputerAgent(ctx context.Context, name string) (*computerAgent, err
 	if err != nil {
 		return nil, err
 	}
-	agent := &computerAgent{adapter: a}
+	agent := &computerAgent{adapter: a, providerArgs: providers[backend]}
 	for _, p := range programs {
 		switch p.Name {
 		case "codex":
@@ -154,7 +192,11 @@ func (a *computerAgent) run(ctx context.Context, task string, out io.Writer) err
 		server = "cymy-" + a.provider.Name
 	}
 	prefix := "mcp_servers." + server + "."
-	settings := []string{"-c", prefix + "command=" + strconv.Quote(a.provider.RealPath), "-c", prefix + `args=["mcp"]`, "-c", prefix + "cwd=" + strconv.Quote(dir)}
+	argsJSON, _ := json.Marshal(a.providerArgs)
+	if a.provider.Name == "codex-sky" {
+		argsJSON = []byte(`["mcp"]`)
+	}
+	settings := []string{"-c", prefix + "command=" + strconv.Quote(a.provider.RealPath), "-c", prefix + "args=" + string(argsJSON), "-c", prefix + "cwd=" + strconv.Quote(dir)}
 	prompt := fmt.Sprintf("Use only the %s MCP computer-use tools supplied for this task (%s). Target only the requested windows. Report completed only after observing the requested outcome. Report needs-user for user approval or blocked for unavailable tools. Use the specified provider throughout.\n", server, a.provider.Name) + task
 	const schema = `{"type":"object","properties":{"status":{"type":"string","enum":["completed","needs-user","blocked"]},"detail":{"type":"string"}},"required":["status","detail"],"additionalProperties":false}`
 	if a.provider.Name == "codex-sky" {
@@ -237,8 +279,13 @@ func computerUseCommand(args []string, out io.Writer) error {
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
-		if flags.NArg() != 0 || !slices.Contains(desktopProviders, *name) {
-			return fmt.Errorf("computer-use mcp requires --provider with one of %s", strings.Join(desktopProviders, ", "))
+		providers, err := computerProviderArgs()
+		if err != nil {
+			return err
+		}
+		providerArgs, ok := providers[*name]
+		if flags.NArg() != 0 || !ok {
+			return errors.New("computer-use mcp requires --provider with a configured desktop provider")
 		}
 		programs, err := computerPrograms(ctx)
 		if err != nil {
@@ -248,7 +295,7 @@ func computerUseCommand(args []string, out io.Writer) error {
 			if program.Name == *name {
 				// Pass the streams unchanged so tool refs, images, notifications
 				// and permission requests belong to this single client session.
-				cmd := exec.CommandContext(ctx, program.RealPath, "mcp")
+				cmd := exec.CommandContext(ctx, program.RealPath, providerArgs...)
 				cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, out, os.Stderr
 				return cmd.Run()
 			}

@@ -93,3 +93,36 @@ cat >> "$COMPUTER_TEST_LOG"
 		})
 	}
 }
+
+func TestCustomComputerProvider(t *testing.T) {
+	t.Setenv("CYMONKEY_COMPUTER_PROVIDERS", `{"viewer-agent":["serve","--stdio"],"agent-desktop":["--headed","mcp"]}`)
+	providers, err := computerProviderArgs()
+	if err != nil || strings.Join(providers["viewer-agent"], " ") != "serve --stdio" || strings.Join(providers["agent-desktop"], " ") != "--headed mcp" || len(providers["cua-driver"]) != 1 {
+		t.Fatalf("unexpected providers: %v, %v", providers, err)
+	}
+	for _, invalid := range []string{`{"../tool":[]}`, `{"codex-sky":[]}`, `{"tool":null}`, `[]`} {
+		t.Setenv("CYMONKEY_COMPUTER_PROVIDERS", invalid)
+		if _, err := computerProviderArgs(); err == nil {
+			t.Fatalf("accepted %s", invalid)
+		}
+	}
+}
+
+func TestComputerUseConfiguredRelay(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getenv("EXT_LEDGER_LIBRARY") == "" {
+		t.Skip("requires POSIX fixture and ext Ledger")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "viewer-agent"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CYMONKEY_COMPUTER_PROVIDERS", `{"viewer-agent":["serve","single argument"]}`)
+	var out bytes.Buffer
+	if err := computerUseCommand([]string{"mcp", "--provider", "viewer-agent"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "serve\nsingle argument\n" {
+		t.Fatal(out.String())
+	}
+}
