@@ -69,7 +69,7 @@ func (p *provider) call(ctx context.Context, method string, raw json.RawMessage)
 		if err := decodeParams(raw, &params); err != nil {
 			return nil, err
 		}
-		err := inspectInstalledModel(params.Model, p.descriptor.Identity.ID, params.Settings, true)
+		err := inspectInstalledModel(ctx, params.Model, p.descriptor.Identity.ID, params.Settings)
 		result := map[string]any{
 			"apiVersion": contentkit.ProviderAdapterAPIVersion,
 			"compatible": err == nil,
@@ -97,7 +97,7 @@ func (p *provider) call(ctx context.Context, method string, raw json.RawMessage)
 		if err != nil {
 			return nil, err
 		}
-		engine, err := startOnnxEngine(config)
+		engine, err := startEngine(ctx, config)
 		if err != nil {
 			return nil, err
 		}
@@ -159,53 +159,50 @@ func (p *provider) close() error {
 	return err
 }
 
-func inspectInstalledModel(model contentkit.InstalledModel, providerName string, settings map[string]string, inspectRuntime bool) error {
-	if err := model.Manifest.Validate(); err != nil {
-		return err
-	}
-	if model.Manifest.Provider != providerName {
-		return fmt.Errorf("model provider %q does not match %q", model.Manifest.Provider, providerName)
-	}
-	if !slices.Contains(model.Manifest.Capabilities, contentkit.CapabilityObjectDetect) {
-		return errors.New("ONNX model must declare object.detect")
-	}
-	path, err := modelArtifactPath(model, "yolo", ".onnx")
+func inspectInstalledModel(ctx context.Context, model contentkit.InstalledModel, providerName string, settings map[string]string) error {
+	config, err := engineConfigFrom("inspect", model, providerName, settings)
 	if err != nil {
 		return err
 	}
-	config, err := parseProviderSettings(settings)
-	if err != nil {
-		return err
-	}
-	if !inspectRuntime {
-		return nil
+	if config.extProvider != nil {
+		return inspectExtModel(ctx, config)
 	}
 	if err := initializeOnnxRuntime(config.runtimeLibrary); err != nil {
 		return fmt.Errorf("initialize ONNX Runtime: %w", err)
 	}
-	return inspectOnnxModel(path)
+	return inspectOnnxModel(config.modelPath)
 }
 
-func modelArtifactPath(model contentkit.InstalledModel, role, extension string) (string, error) {
-	var matches []string
+func yoloArtifact(model contentkit.InstalledModel, providerName string) (string, string, error) {
+	if err := model.Manifest.Validate(); err != nil {
+		return "", "", err
+	}
+	if model.Manifest.Provider != providerName {
+		return "", "", fmt.Errorf("model provider %q does not match %q", model.Manifest.Provider, providerName)
+	}
+	if !slices.Contains(model.Manifest.Capabilities, contentkit.CapabilityObjectDetect) {
+		return "", "", errors.New("ONNX model must declare object.detect")
+	}
+	var matches []contentkit.ModelArtifact
 	for _, artifact := range model.Manifest.Artifacts {
-		if artifact.Role == role {
-			matches = append(matches, artifact.File)
+		if artifact.Role == "yolo" {
+			matches = append(matches, artifact)
 		}
 	}
 	if len(matches) != 1 {
-		return "", fmt.Errorf("model needs exactly one %q artifact", role)
+		return "", "", errors.New("model needs exactly one yolo artifact")
 	}
-	if !strings.EqualFold(filepath.Ext(matches[0]), extension) {
-		return "", fmt.Errorf("model artifact %q must use %s", matches[0], extension)
+	artifact := matches[0]
+	if !strings.EqualFold(filepath.Ext(artifact.File), ".onnx") {
+		return "", "", fmt.Errorf("model artifact %q must use .onnx", artifact.File)
 	}
-	path := filepath.Join(model.Directory, matches[0])
+	path := filepath.Join(model.Directory, artifact.File)
 	info, err := os.Lstat(path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if !info.Mode().IsRegular() {
-		return "", errors.New("model artifact must be a regular file")
+		return "", "", errors.New("model artifact must be a regular file")
 	}
-	return path, nil
+	return path, artifact.SHA256, nil
 }

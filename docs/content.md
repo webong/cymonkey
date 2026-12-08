@@ -87,6 +87,10 @@ cymy content runtime install --manifest /runtimes/python-tree/runtime.json
 Set `CYMONKEY_MODEL_DIR` and `CYMONKEY_RUNTIME_DIR` to override the Cymonkey
 stores.
 
+For a fixed-shape YOLO export, the ONNX adapter can invoke a reviewed Ext
+tensor provider for inference and use the shared Cymonkey detection pipeline.
+See the [Ext tensor provider configuration](../pkg/content-onnx/README.md#ext-tensor-provider).
+
 ## Direct requests
 
 ```sh

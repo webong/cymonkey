@@ -36,8 +36,10 @@ func initializeOnnxRuntime(library string) error {
 type engineConfig struct {
 	id                 string
 	modelPath          string
+	modelSHA256        string
 	runtimeLibrary     string
 	executionProviders []executionProviderConfig
+	extProvider        *extProviderConfig
 	confidence         float64
 	iou                float64
 }
@@ -46,24 +48,25 @@ func engineConfigFrom(id string, model contentkit.InstalledModel, providerName s
 	if strings.TrimSpace(id) == "" {
 		return engineConfig{}, fmt.Errorf("provider instance id is required")
 	}
-	if err := inspectInstalledModel(model, providerName, settings, false); err != nil {
+	modelPath, modelSHA256, err := yoloArtifact(model, providerName)
+	if err != nil {
 		return engineConfig{}, err
 	}
-	modelPath, _ := modelArtifactPath(model, "yolo", ".onnx")
 	parsed, err := parseProviderSettings(settings)
 	if err != nil {
 		return engineConfig{}, err
 	}
 	return engineConfig{
-		id: id, modelPath: modelPath, runtimeLibrary: parsed.runtimeLibrary,
-		executionProviders: parsed.executionProviders,
-		confidence:         parsed.confidence, iou: parsed.iou,
+		id: id, modelPath: modelPath, modelSHA256: modelSHA256, runtimeLibrary: parsed.runtimeLibrary,
+		executionProviders: parsed.executionProviders, extProvider: parsed.extProvider,
+		confidence: parsed.confidence, iou: parsed.iou,
 	}, nil
 }
 
 type onnxEngine struct {
 	id      string
 	session *ort.DynamicAdvancedSession
+	ext     *extTensorSession
 	mutex   sync.Mutex
 
 	inputName    string
@@ -146,11 +149,21 @@ func startOnnxEngine(config engineConfig) (*onnxEngine, error) {
 	return engine, nil
 }
 
+func startEngine(ctx context.Context, config engineConfig) (*onnxEngine, error) {
+	if config.extProvider != nil {
+		return startExtEngine(ctx, config)
+	}
+	return startOnnxEngine(config)
+}
+
 func (e *onnxEngine) resolveLayout(input, output ort.InputOutputInfo) error {
 	if input.OrtValueType != ort.ONNXTypeTensor || output.OrtValueType != ort.ONNXTypeTensor {
 		return fmt.Errorf("input and output must be tensors")
 	}
-	dims := input.Dimensions
+	return e.resolveTensorLayout(input.Dimensions, output.Dimensions)
+}
+
+func (e *onnxEngine) resolveTensorLayout(dims, out []int64) error {
 	if len(dims) != 4 {
 		return fmt.Errorf("expected 4D image input, got shape %v", dims)
 	}
@@ -162,7 +175,6 @@ func (e *onnxEngine) resolveLayout(input, output ort.InputOutputInfo) error {
 		width = defaultOnnxInputSize
 	}
 	e.inputHeight, e.inputWidth = height, width
-	out := output.Dimensions
 	if len(out) != 3 {
 		return fmt.Errorf("unsupported detection output shape %v", out)
 	}
@@ -199,7 +211,7 @@ func (e *onnxEngine) resolveLayout(input, output ort.InputOutputInfo) error {
 func (e *onnxEngine) Observe(ctx context.Context, request contentkit.ObserveRequest) (contentkit.ObserveResponse, error) {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
-	if e.session == nil {
+	if e.session == nil && e.ext == nil {
 		return contentkit.ObserveResponse{}, fmt.Errorf("ONNX provider %q is closed", e.id)
 	}
 	if request.RequestID == "" {
@@ -211,16 +223,27 @@ func (e *onnxEngine) Observe(ctx context.Context, request contentkit.ObserveRequ
 	}
 	bounds := frame.Bounds()
 	tensorData, letterbox := rasterize(frame, int(e.inputWidth), int(e.inputHeight))
-	inputTensor, err := ort.NewTensor(ort.NewShape(1, 3, e.inputHeight, e.inputWidth), tensorData)
-	if err != nil {
-		return contentkit.ObserveResponse{}, fmt.Errorf("build ONNX input tensor: %w", err)
-	}
-	defer inputTensor.Destroy()
-	channels := int64(e.numClasses + 4)
 	if err := ctx.Err(); err != nil {
 		return contentkit.ObserveResponse{}, err
 	}
-	var data []float32
+	data, err := e.infer(ctx, tensorData)
+	if err != nil {
+		return contentkit.ObserveResponse{}, err
+	}
+	observations := observationsFromDetections(data, e.outputLayout, e.numClasses, letterbox, bounds, e.confidence, e.iou, e.evidence)
+	return contentkit.ObserveResponse{APIVersion: contentkit.APIVersion, RequestID: request.RequestID, Observations: observations}, nil
+}
+
+func (e *onnxEngine) infer(ctx context.Context, tensorData []float32) ([]float32, error) {
+	if e.ext != nil {
+		return e.ext.infer(ctx, tensorData)
+	}
+	inputTensor, err := ort.NewTensor(ort.NewShape(1, 3, e.inputHeight, e.inputWidth), tensorData)
+	if err != nil {
+		return nil, fmt.Errorf("build ONNX input tensor: %w", err)
+	}
+	defer inputTensor.Destroy()
+	channels := int64(e.numClasses + 4)
 	if e.candidateCap > 0 {
 		var outShape ort.Shape
 		if e.outputLayout == layoutChannelsFirst {
@@ -230,37 +253,40 @@ func (e *onnxEngine) Observe(ctx context.Context, request contentkit.ObserveRequ
 		}
 		outputTensor, err := ort.NewTensor(outShape, make([]float32, channels*e.candidateCap))
 		if err != nil {
-			return contentkit.ObserveResponse{}, fmt.Errorf("allocate ONNX output tensor: %w", err)
+			return nil, fmt.Errorf("allocate ONNX output tensor: %w", err)
 		}
 		defer outputTensor.Destroy()
 		if err := e.session.Run([]ort.Value{inputTensor}, []ort.Value{outputTensor}); err != nil {
-			return contentkit.ObserveResponse{}, fmt.Errorf("run ONNX inference: %w", err)
+			return nil, fmt.Errorf("run ONNX inference: %w", err)
 		}
-		data = outputTensor.GetData()
-	} else {
-		// The graph leaves the candidate count dynamic, so ONNX Runtime
-		// allocates the output and we read its length.
-		outputs := []ort.Value{nil}
-		if err := e.session.Run([]ort.Value{inputTensor}, outputs); err != nil {
-			return contentkit.ObserveResponse{}, fmt.Errorf("run ONNX inference: %w", err)
-		}
-		defer outputs[0].Destroy()
-		tensor, ok := outputs[0].(*ort.Tensor[float32])
-		if !ok {
-			return contentkit.ObserveResponse{}, fmt.Errorf("ONNX output is not a float32 tensor")
-		}
-		data = tensor.GetData()
-		if len(data) == 0 || int64(len(data))%channels != 0 {
-			return contentkit.ObserveResponse{}, fmt.Errorf("ONNX output length %d does not fit %d channels", len(data), channels)
-		}
+		return outputTensor.GetData(), nil
 	}
-	observations := observationsFromDetections(data, e.outputLayout, e.numClasses, letterbox, bounds, e.confidence, e.iou, e.evidence)
-	return contentkit.ObserveResponse{APIVersion: contentkit.APIVersion, RequestID: request.RequestID, Observations: observations}, nil
+	// The graph leaves the candidate count dynamic, so ONNX Runtime
+	// allocates the output and we read its length.
+	outputs := []ort.Value{nil}
+	if err := e.session.Run([]ort.Value{inputTensor}, outputs); err != nil {
+		return nil, fmt.Errorf("run ONNX inference: %w", err)
+	}
+	defer outputs[0].Destroy()
+	tensor, ok := outputs[0].(*ort.Tensor[float32])
+	if !ok {
+		return nil, fmt.Errorf("ONNX output is not a float32 tensor")
+	}
+	data := tensor.GetData()
+	if len(data) == 0 || int64(len(data))%channels != 0 {
+		return nil, fmt.Errorf("ONNX output length %d does not fit %d channels", len(data), channels)
+	}
+	return data, nil
 }
 
 func (e *onnxEngine) Close() error {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
+	if e.ext != nil {
+		err := e.ext.close()
+		e.ext = nil
+		return err
+	}
 	if e.session == nil {
 		return nil
 	}

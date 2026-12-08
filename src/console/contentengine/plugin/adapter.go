@@ -251,7 +251,13 @@ func newLaunchPlan(installed store.Installed, protocol Protocol) (launchPlan, er
 
 func (p launchPlan) open(ctx context.Context, protocol Protocol, authorize func(context.Context, plugin.Request) error) (*host.Process, error) {
 	if p.descriptor == nil {
-		return host.Open(ctx, p.installed, host.Options{Authorize: authorize})
+		options := host.Options{Authorize: authorize}
+		// The ONNX provider can host a reviewed Ext tensor guest. Forward the
+		// same operator-selected library the content service uses itself.
+		if library := os.Getenv("EXT_PLUGIN_LIBRARY"); p.installed.Name() == "onnx" && filepath.IsAbs(library) {
+			options.Env = []string{"EXT_PLUGIN_LIBRARY=" + library}
+		}
+		return host.Open(ctx, p.installed, options)
 	}
 	root := protocol.RuntimeRoot
 	if root == "" {

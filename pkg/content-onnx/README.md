@@ -1,12 +1,12 @@
 # Cymonkey ONNX content plugin
 
-This executable implements `content.provider@v1` with ONNX Runtime. Its
+This executable implements `content.provider@v1` for YOLO detection. Its
 current model profile accepts one YOLO detection graph with artifact role
 `yolo`, file extension `.onnx`, and capability `object.detect`.
 
-The plugin owns ONNX Runtime initialization, graph inspection, image
-preprocessing, inference, YOLO output decoding, non maximum suppression, and
-mapping into Cymonkey observations.
+The plugin shares image preprocessing, YOLO output decoding, non-maximum
+suppression, and observation mapping across the local ONNX Runtime and Ext
+tensor provider paths.
 
 ## Build and package
 
@@ -39,9 +39,9 @@ Example `model.json` beside `yolo11n.onnx`:
 }
 ```
 
-During installation the plugin opens the graph through ONNX Runtime and checks
-its image input and detection output layout. The inspection runs in a short
-lived plugin process before Cymonkey publishes the model version.
+During installation the configured backend checks that the graph supports the
+image input and detection output layout. The inspection runs in a short-lived
+plugin process before Cymonkey publishes the model version.
 
 ## Configuration
 
@@ -65,3 +65,51 @@ ONNX Runtime library must include every configured accelerator.
 
 Core ML here is an ONNX Runtime execution provider for a compatible `.onnx`
 graph. It does not load `.mlmodel`, `.mlpackage`, or `.mlmodelc` artifacts.
+
+## Ext tensor provider
+
+Install a compatible sealed `model.tensor/v1` provider for ONNX Runtime.
+Use the package ID and reviewed directory digest reported by
+`ext ctn model provider list`. Set `packageRoot` to the absolute path of the
+Ext package store that contains the installed provider.
+
+```yaml
+apiVersion: cymonkey.content-config/v1alpha1
+adapters:
+  - id: ext-yolo
+    plugin: onnx
+    model: yolo11n@1.0.0
+    settings:
+      extProvider: >-
+        {"packageRoot":"/absolute/path/to/ext-packages",
+         "packageID":"onnxruntime","packageDigest":"<reviewed-lowercase-hex-sha256>",
+         "inputShape":[1,3,480,640],"outputShape":[1,84,6300]}
+```
+
+Use the tensor shapes from the chosen export. This path supports one fixed
+batch-one NCHW float32 image input and one fixed float32 YOLO output, with a
+16 MiB tensor limit per direction. The standard Ext ONNX guest uses CPU on
+Windows and Linux. The original `runtimeLibrary` and `executionProviders`
+settings select the local path for dynamic shapes and accelerated inference.
+
+Cymonkey verifies the package against the configured digest, stages the
+approved ONNX artifact in a private Ext model store, and authorizes inference
+for that exact model. Use the host library from Cymonkey's normal Ext engine
+installation. The provider probes the configured graph during model inspection
+and checks the returned tensor shape before decoding each inference result.
+
+The opt-in parity test exercises both provider paths against the same model
+and image. It expects a YOLO export with the shapes above. Set the paths to a
+compatible sealed provider and the same CPU runtime used by the local path.
+
+```sh
+CYMONKEY_CONTENT_EXT_PARITY=1 \
+CYMONKEY_CONTENT_ONNX_MODEL=/absolute/path/to/yolo11n.onnx \
+CYMONKEY_CONTENT_ONNX_IMAGE=/absolute/path/to/bus.jpg \
+CYMONKEY_CONTENT_ONNX_RUNTIME_LIBRARY=/absolute/path/to/libonnxruntime \
+CYMONKEY_CONTENT_EXT_PACKAGE_ROOT=/absolute/path/to/ext-packages \
+CYMONKEY_CONTENT_EXT_PACKAGE_ID=onnxruntime \
+CYMONKEY_CONTENT_EXT_PACKAGE_DIGEST='<reviewed-lowercase-hex-sha256>' \
+EXT_PLUGIN_LIBRARY=/absolute/path/to/libext_plugin_host \
+go -C pkg/content-onnx test -run '^TestExtProviderYOLOParity$' -count=1 -v
+```

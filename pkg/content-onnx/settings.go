@@ -21,6 +21,7 @@ type executionProviderConfig struct {
 type providerSettings struct {
 	executionProviders []executionProviderConfig
 	runtimeLibrary     string
+	extProvider        *extProviderConfig
 	confidence         float64
 	iou                float64
 }
@@ -35,6 +36,15 @@ func parseProviderSettings(settings map[string]string) (providerSettings, error)
 			}
 		case "runtimeLibrary":
 			result.runtimeLibrary = strings.TrimSpace(value)
+		case "extProvider":
+			var provider extProviderConfig
+			if err := json.Unmarshal([]byte(value), &provider); err != nil {
+				return providerSettings{}, fmt.Errorf("decode extProvider: %w", err)
+			}
+			if err := provider.validate(); err != nil {
+				return providerSettings{}, err
+			}
+			result.extProvider = &provider
 		case "confidenceThreshold":
 			threshold, err := parseThreshold(key, value)
 			if err != nil {
@@ -53,6 +63,9 @@ func parseProviderSettings(settings map[string]string) (providerSettings, error)
 	}
 	if result.runtimeLibrary != "" && !strings.HasPrefix(result.runtimeLibrary, "/") {
 		return providerSettings{}, errors.New("runtimeLibrary must be an absolute path")
+	}
+	if result.extProvider != nil && (result.runtimeLibrary != "" || len(result.executionProviders) > 0) {
+		return providerSettings{}, errors.New("extProvider cannot be combined with local runtimeLibrary or executionProviders settings")
 	}
 	if err := validateExecutionProviders(result.executionProviders); err != nil {
 		return providerSettings{}, err
