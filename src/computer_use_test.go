@@ -80,7 +80,8 @@ cat >> "$COMPUTER_TEST_LOG"
 			installFakeAdapter(t, "chrome", chromeOperations, map[string]string{
 				"extension.install": managementResponse("extension", "install", "awaiting-browser-action", notice),
 			}, map[string]string{"extension.install": "browser management progress: " + notice + "\n"})
-			args := []string{"install", "--browser", "chrome", "--source", "/fixture/source", "--revision", "sha256:example"}
+			executable := "/fixture/Google Chrome.app/Contents/MacOS/Google Chrome"
+			args := []string{"install", "--browser", "chrome", "--browser-bin", executable, "--source", "/fixture/source", "--revision", "sha256:example"}
 			if tc.provider == "agent-desktop" {
 				t.Setenv("CYMONKEY_COMPUTER_AGENT", agent)
 			} else {
@@ -96,6 +97,12 @@ cat >> "$COMPUTER_TEST_LOG"
 			}
 			if bytes.Count(data, []byte("--ephemeral")) != 1 || !bytes.Contains(data, []byte("mcp_servers.cymy-"+tc.provider+".command=")) || !bytes.Contains(data, []byte("/fixture/staged")) {
 				t.Fatalf("wrong handoff: %s", data)
+			}
+			if !bytes.Contains(data, []byte("/fixture/profile")) || !bytes.Contains(data, []byte("chrome://version")) {
+				t.Fatalf("missing Chrome profile verification in handoff: %s", data)
+			}
+			if !bytes.Contains(data, []byte(`"Executable":"`+executable+`"`)) {
+				t.Fatalf("missing selected browser executable in handoff: %s", data)
 			}
 		})
 	}

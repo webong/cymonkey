@@ -256,6 +256,7 @@ func extensionActionContext(ctx context.Context, name string, input extensionAct
 			Profile    string
 			Source     string
 			NextAction string
+			Executable string `json:",omitempty"`
 		}
 		if err := json.Unmarshal(raw, &notice); err != nil {
 			return err
@@ -266,6 +267,10 @@ func extensionActionContext(ctx context.Context, name string, input extensionAct
 		delegated = true
 		if notice.Browser != endpoint.Adapter.Manifest.Name || !filepath.IsAbs(notice.Profile) || !filepath.IsAbs(notice.Source) {
 			return errors.New("adapter handoff requires a browser, absolute profile and staged extension")
+		}
+		notice.Executable = ""
+		if executable, ok := fields["executable"].(string); ok && filepath.IsAbs(executable) {
+			notice.Executable = executable
 		}
 		task, err := json.Marshal(notice)
 		if err != nil {
@@ -286,7 +291,15 @@ func extensionActionContext(ctx context.Context, name string, input extensionAct
 		if err != nil {
 			return err
 		}
-		return agent.run(ctx, "Assist with this browser-native extension installation. Scope your actions to the browser, profile and staged extension in the following JSON. Identify the matching process and window before interacting. Complete the requested browser setup using its native controls, including Developer mode, Load unpacked and choosing the exact staged directory. If the operating system requires personal authorization, report needs-user. The adapter verifies installation.\n"+string(task), os.Stderr)
+		prompt := "Assist with this browser-native extension installation. Scope your actions to the browser, profile and staged extension in the following JSON. Identify the matching process and window before interacting. "
+		if notice.Executable != "" {
+			prompt += "Use the supplied Executable path to select the exact browser installation. On macOS, address the application by its full .app path. "
+		}
+		if notice.Browser == "chrome" {
+			prompt += "Use the Extensions tab opened for this handoff. If window details do not establish the profile, read Profile Path at chrome://version in a temporary tab in that same window, verify the exact requested profile, and return to Extensions. If you cannot establish the match, report blocked before changing browser settings. "
+		}
+		prompt += "Complete the requested browser setup using its native controls, including Developer mode, Load unpacked and choosing the exact staged directory. If the operating system requires personal authorization, report needs-user. The adapter verifies installation.\n"
+		return agent.run(ctx, prompt+string(task), os.Stderr)
 	}
 	installCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

@@ -408,6 +408,9 @@ Cymonkey shows its request in a macOS dialog. Choose **Allow** to proceed or
 
 `cymy extension install` delegates when the adapter reports
 `awaiting-browser-action` with the staged source and browser profile.
+When you supply an absolute `--browser-bin`, the agent also receives that
+executable path. For Chrome it can check **Profile Path** at
+`chrome://version` before changing the selected profile.
 Choose a host default with `CYMONKEY_COMPUTER_AGENT=codex+agent-desktop`,
 or override it for a single install with `--computer-agent NAME`. Automatic
 selection checks Ledger for Codex and prefers Sky, then an installed desktop
