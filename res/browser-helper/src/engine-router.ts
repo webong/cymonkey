@@ -1,5 +1,6 @@
 import type {createTabRouter} from './tabs.js';
 
+import {createBrowserFeatureActions, type BrowserFeatureOptions} from './browser-features.js';
 import {createViewerHandler} from './viewer-actions.js';
 import type {DarkModeDriver} from './dark-mode.js';
 import type {ReaderViewDriver} from './reader-view.js';
@@ -8,6 +9,7 @@ export type EngineDelivery = 'page-runtime' | 'augmentation-package' | 'sandbox'
 export type EngineRouterDependencies = {
   readerView?: ReaderViewDriver;
   darkMode?: DarkModeDriver;
+  browserFeatures?: BrowserFeatureOptions;
   tabs: ReturnType<typeof createTabRouter>;
   executeMainWorld: (tabId: number, request: unknown) => Promise<unknown>;
   onComplete?: (event: {tabId: number; augmentationId?: string; sandboxId?: string; delivery: EngineDelivery}) => void | Promise<void>;
@@ -20,15 +22,19 @@ export function createEngineRouter(dependencies: EngineRouterDependencies) {
   if (!dependencies?.tabs?.resolve || !dependencies.tabs.send || typeof dependencies.executeMainWorld !== 'function') {
     throw new Error('engine router dependencies are incomplete');
   }
-  const viewer = createViewerHandler({reader: dependencies.readerView, darkMode: dependencies.darkMode});
+  const drivers = {reader: dependencies.readerView, darkMode: dependencies.darkMode};
+  const viewer = createViewerHandler(drivers);
   return {
+    browserFeatures: dependencies.browserFeatures && createBrowserFeatureActions(
+      dependencies.browserFeatures, drivers, target => dependencies.tabs.resolve(target), viewer.runInTab,
+    ),
     async call(input: {request: unknown; target?: {tabId?: number}; augmentationId?: string; delivery?: EngineDelivery; sandboxId?: string}) {
       const delivery = input?.delivery ?? 'page-runtime';
       if (!['page-runtime', 'augmentation-package', 'sandbox', 'viewer'].includes(delivery)) throw new Error('unsupported engine delivery');
       const tab = await dependencies.tabs.resolve(input.target);
       let result: unknown;
       if (delivery === 'viewer') {
-        result = await viewer(tab.id, input.request);
+        result = await viewer.call(tab.id, input.request);
       } else if (delivery === 'sandbox') {
         if (!valid(input.augmentationId) || !valid(input.sandboxId)) throw new Error('sandbox delivery requires valid augmentation and sandbox IDs');
         result = await dependencies.tabs.send({tabId: tab.id}, 'cymonkey.display.sandbox', 'call', {

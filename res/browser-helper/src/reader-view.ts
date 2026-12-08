@@ -1,9 +1,11 @@
+import {BrowserFeatureError, type BrowserFeatureTargetCheck} from './browser-features.js';
+
 // Runs in the viewer host. A driver operates on the exact tab selected by the
 // host and returns only after it observes the requested state in that tab.
 export type ReaderViewState = {available: boolean; enabled: boolean};
 export type ReaderViewDriver = {
   get(tabId: number): Promise<ReaderViewState>;
-  set(tabId: number, enabled: boolean): Promise<ReaderViewState>;
+  set(tabId: number, enabled: boolean, checkTarget?: BrowserFeatureTargetCheck): Promise<ReaderViewState>;
 };
 
 export function createFirefoxReaderView(tabs: {
@@ -14,20 +16,22 @@ export function createFirefoxReaderView(tabs: {
     const tab = await tabs.get(id);
     return {available: tab.isArticle === true || tab.isInReaderMode === true, enabled: tab.isInReaderMode === true};
   };
-  return {get, async set(id, enabled) {
+  return {get, async set(id, enabled, checkTarget) {
     const before = await get(id);
     if (before.enabled === enabled) return before;
-    if (!before.available) throw new Error('Reader View is unavailable on this tab');
+    if (!before.available) throw new BrowserFeatureError('unavailable', 'Reader View is unavailable on this tab');
+    if (checkTarget) await checkTarget();
     await tabs.toggleReaderMode(id);
-    return waitForReaderState(() => get(id), enabled);
+    // On exit Firefox clears both flags while it restores the source page.
+    return waitForReaderState(() => get(id), enabled, true);
   }};
 }
 
-async function waitForReaderState(read: () => Promise<ReaderViewState>, enabled: boolean) {
+async function waitForReaderState(read: () => Promise<ReaderViewState>, enabled: boolean, requireAvailable = false) {
   const deadline = Date.now() + 5000;
   do {
     const state = await read();
-    if (state.enabled === enabled) return state;
+    if (state.enabled === enabled && (!requireAvailable || state.available)) return state;
     await new Promise(resolve => setTimeout(resolve, 120));
   } while (Date.now() < deadline);
   throw new Error('Reader View state change was not observed');
@@ -70,7 +74,9 @@ export function createAgentDesktopReaderView(deps: {
       if (reader?.length === 1) button = reader[0];
       if (value.startsWith('chrome-extension://')) {
         const url = new URL(value);
-        if (url.hostname !== target.extensionId || url.pathname !== '/data/reader/index.html') throw new Error('Different extension tab selected');
+        if (url.hostname !== target.extensionId || url.pathname !== '/data/reader/index.html') {
+          throw new BrowserFeatureError('stale-target', 'Different extension tab selected');
+        }
         value = url.searchParams.get('url') ?? '';
         enabled = true;
       }
@@ -87,17 +93,18 @@ export function createAgentDesktopReaderView(deps: {
     }
     if (!['https:', 'http:'].includes(expected.protocol) ||
         (displayed !== expected.href && !(expected.pathname === '/' && displayed + '/' === expected.href))) {
-      throw new Error('Selected window does not show the bound article');
+      throw new BrowserFeatureError('stale-target', 'Selected window does not show the bound article');
     }
     return {state: {available: Boolean(button?.ref_id), enabled}, ref: button?.ref_id};
   }
   return {
     async get(id) { return (await observe(await deps.target(id))).state; },
-    async set(id, enabled) {
+    async set(id, enabled, checkTarget) {
       const target = await deps.target(id);
       const before = await observe(target);
       if (before.state.enabled === enabled) return before.state;
-      if (!before.ref) throw new Error('Reader View toolbar action unavailable');
+      if (!before.ref) throw new BrowserFeatureError('unavailable', 'Reader View toolbar action unavailable');
+      if (checkTarget) await checkTarget(target.articleURL);
       await deps.click(before.ref);
       return waitForReaderState(async () => (await observe(target)).state, enabled);
     },

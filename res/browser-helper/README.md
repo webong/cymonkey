@@ -113,6 +113,63 @@ sandbox pages.
 tab, package runtime, sandbox, or caller-supplied main-world executor. The
 integrating host authenticates that caller before using the router.
 
+## Discover and toggle features for a selected tab
+
+A consuming app can connect the existing Reader View and Dark Reader drivers
+to one viewer API. Supply the installed browser family and an authorization
+callback when constructing the engine router.
+
+```js
+const router = createEngineRouter({
+  tabs: tabRouter,
+  executeMainWorld,
+  readerView,
+  darkMode,
+  browserFeatures: {
+    browser: browserFamily, // 'chrome' or 'firefox'
+    chromeReaderExtensionId,
+    authorize: authorizeFeatureForTab,
+    prepareExtension: installReviewedExtensionForTab, // optional
+  },
+});
+
+const target = {tabId: selectedTab.id, url: selectedArticleURL};
+const features = await router.browserFeatures.describe(target);
+const result = await router.browserFeatures.set(target, 'reader', true);
+```
+
+The target's URL is the original HTTP(S) page URL recorded when the app
+selected the tab. The viewer resolves that exact tab and page again before
+acting and recognizes Firefox's native Reader View URL and the reviewed
+Chrome extension's Reader View URL as forms of the same article. Set
+`chromeReaderExtensionId` to the reviewed Chrome Reader View extension's ID.
+Tab IDs are scoped to the browser connection behind this router.
+
+Each feature returns `{status: 'ready', implementation, enabled}` after
+observation, or `{status: 'unavailable' | 'denied' | 'stale-target'}`.
+Reader View resolves to `native` in Firefox and `extension` in Chrome. Dark
+Reader resolves to `extension` in both and applies per site. The older
+`router.call` viewer actions remain available.
+
+The host's authorization callback receives the selected target, feature,
+implementation, and requested operation. For an enabled extension-backed
+feature that is unavailable, the optional preparation callback can use the
+existing reviewed installation flow for the selected browser profile. It
+returns `ready`, `denied`, or `unavailable`. The viewer rechecks the tab and
+observes the feature again before toggling. Hosts that implement preparation
+or custom drivers must enforce the selected target at the actual install or
+action boundary, including desktop gestures. A custom driver can call the
+supplied target check with the URL it observed immediately before acting, and
+report a typed failure with `BrowserFeatureError`.
+
+The live acceptance fixture exercises this API in disposable Chrome and
+Firefox profiles. Build with `npm run build:browser-helper`, then run
+`node --test tests/browser-features-live-test.mjs` from the repository root.
+Set `CYMONKEY_CHROME_BIN` and `CYMONKEY_FIREFOX_BIN` to the browser executables.
+Supply the reviewed unpacked Chrome extensions with
+`CYMONKEY_CHROME_READER_VIEW_DIR` and `CYMONKEY_CHROME_DARK_READER_DIR`, and the
+signed Firefox Dark Reader add-on with `CYMONKEY_FIREFOX_DARK_READER_XPI`.
+
 ## Reader View in an existing browser
 
 A consuming app can show a Reader View control for the article tab it owns.

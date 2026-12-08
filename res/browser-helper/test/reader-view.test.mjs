@@ -24,6 +24,20 @@ test('viewer routes idempotent requests to one tab and recovers from rejected ac
   assert.equal((await call('act','reader.set',{enabled:false})).enabled, false);
 });
 
+test('Firefox Reader View waits for the source article to return on exit', async () => {
+  let enabled = true;
+  let sourceReads = 0;
+  const driver = createFirefoxReaderView({
+    get: async () => {
+      if (!enabled) sourceReads++;
+      return {isInReaderMode: enabled, isArticle: sourceReads > 1};
+    },
+    toggleReaderMode: async () => { enabled = false; },
+  });
+  assert.deepEqual(await driver.set(17, false), {available: true, enabled: false});
+  assert.equal(sourceReads, 2);
+});
+
 test('desktop viewer rejects mismatched article, other extension, and in-page toolbar lookalikes', async () => {
   const articleURL = 'https://example.com/story';
   const field = {role:'textfield',name:'Address and search bar',value:articleURL};

@@ -32,6 +32,8 @@ export {connectSandboxHost, startSandboxGuest} from './sandbox-channel.js';
 export type {SandboxWindow, SandboxMessageEvent} from './sandbox-channel.js';
 export {createEngineRouter} from './engine-router.js';
 export type {EngineDelivery, EngineRouterDependencies} from './engine-router.js';
+export {BrowserFeatureError} from './browser-features.js';
+export type {BrowserFeature, BrowserFeatureTarget, BrowserFeatureTargetCheck, BrowserFeatureImplementation, BrowserFeatureFailure, BrowserFeatureResult, BrowserFeatureRequest, BrowserFeatureOptions} from './browser-features.js';
 export {OutboundControlClient, validateOutboundConfiguration} from './outbound-control.js';
 export type {OutboundControlConfiguration, OutboundControlStatus} from './outbound-control.js';
 export {installEphemeralWebStorage, createMemoryStorage} from './sandbox-storage.js';
