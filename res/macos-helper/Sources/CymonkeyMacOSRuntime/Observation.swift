@@ -1,5 +1,3 @@
-import AppKit
-import ApplicationServices
 import Foundation
 
 public struct NativeTargetReference: Codable, Equatable, Sendable {
@@ -38,14 +36,6 @@ public protocol ObservationProviding: AccessibilityProviding {
 
 public protocol AttributeReading: AccessibilityProviding {
     func readAttribute(surfaceId: String, elementId: String, attribute: String) throws -> JSONValue?
-}
-
-func nativeProcessGeneration(_ pid: pid_t) throws -> String {
-    guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
-          let launched = app.launchDate else {
-        throw RuntimeError.staleReference("application process generation is unavailable")
-    }
-    return "\(pid):\(String(format: "%.6f", launched.timeIntervalSince1970))"
 }
 
 func nativeTimestamp(_ date: Date) -> String {

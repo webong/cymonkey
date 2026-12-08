@@ -1,0 +1,11 @@
+{
+  "allowedBundleIds": ["com.cymonkey.signed-viewer-fixture"],
+  "appleEventCommands": [],
+  "accessibility": {
+    "allowedBundleIds": ["com.cymonkey.signed-viewer-fixture"],
+    "allowedWritableAttributes": ["AXValue"],
+    "maxDepth": 8,
+    "maxResults": 100,
+    "promptForAccessibilityConsent": false
+  }
+}

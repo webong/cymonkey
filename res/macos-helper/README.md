@@ -125,6 +125,17 @@ launch. It verifies the actual marker click from the captured Retina image
 focus, and rejects an old capture after its window moves. It closes its
 fixture on completion; no existing app is used as a test target.
 
+Run the signed Accessibility gate with the same helper:
+
+```sh
+sh res/macos-helper/scripts/run-viewer-smoke.sh --accessibility /owner/output/cymonkey-macos-helper
+```
+
+The Accessibility fixture uses two overlapping windows and verifies exact
+window selection, observations and actions after focus changes, denied
+cross-target requests, attribute write and readback, and rejection of an
+old element handle after replacement at the same position.
+
 ## Configuration
 
 Start from `helper-config.example.json`. Configuration contains allowlists and
@@ -157,5 +168,12 @@ Capture requires macOS 14+ and Screen Recording consent. Input additionally
 requires Accessibility consent and the selected window to be focused.
 Clicks and drags also require its app to be frontmost. The helper does not
 activate other windows or fall back to display-wide input.
-The `ui.*` Accessibility capabilities still use the app-scoped Cymonkey
-provider, not ext's focused-app observer.
+
+The `ui.*` capabilities use Ext macOS 0.4.0 for scoped Accessibility.
+Cymonkey checks the allowlisted app, optionally translates a decimal Core
+Graphics window ID from `selector.windowId`, and passes the exact target to
+Ext. Each result ID refers to a retained Ext observation and element handle.
+Ext revalidates both before action, write, or readback. If macOS cannot
+resolve an exact window through its Accessibility API, the scoped request
+reports unavailable. Cymonkey owns consent policy, receipt expiry, writable
+attribute allowlists, and audit events.

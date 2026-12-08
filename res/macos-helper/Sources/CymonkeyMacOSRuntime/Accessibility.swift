@@ -1,5 +1,7 @@
 import ApplicationServices
 import AppKit
+import CryptoKit
+import ExtSystem
 import Foundation
 
 public struct AccessibilitySurface: Codable, Equatable, Sendable {
@@ -35,22 +37,21 @@ public protocol AccessibilityProviding: Sendable {
     func setAttribute(surfaceId: String, elementId: String, attribute: String, value: JSONValue) throws
 }
 
-public final class SystemAccessibilityProvider: ObservationProviding, AttributeReading, @unchecked Sendable {
-    private struct Reference {
-        let surfaceId: String
-        let processId: pid_t
-        let element: AXUIElement
-        let generation: String
+@MainActor
+public final class SystemAccessibilityProvider: ObservationProviding, AttributeReading {
+    private struct Observation {
+        let id: String
+        let target: NativeTargetReference
         let expires: UInt64
+        let native: ScopedAccessibilityObservation
+        let handles: [String: AccessibilityElementHandle]
     }
 
-    private let policy: AccessibilityPolicy
-    private let lock = NSRecursiveLock()
+    private nonisolated let policy: AccessibilityPolicy
     private let producerID = UUID().uuidString.lowercased()
-    private var observations: [String: (NativeTargetReference, UInt64, Set<String>, AXUIElement?)] = [:]
-    private var references: [String: Reference] = [:]
+    private var observations: [Observation] = []
 
-    public init(policy: AccessibilityPolicy) {
+    public nonisolated init(policy: AccessibilityPolicy) {
         self.policy = policy
         if policy.promptForAccessibilityConsent {
             _ = AXIsProcessTrustedWithOptions([
@@ -59,13 +60,13 @@ public final class SystemAccessibilityProvider: ObservationProviding, AttributeR
         }
     }
 
-    public var authorized: Bool { AXIsProcessTrusted() }
+    public nonisolated var authorized: Bool { AXIsProcessTrusted() }
 
-    public func surfaces() -> [AccessibilitySurface] {
+    public nonisolated func surfaces() -> [AccessibilitySurface] {
         policy.allowedBundleIds.flatMap { bundleID in
             NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map { application in
                 AccessibilitySurface(
-                    id: surfaceID(bundleID: bundleID, processID: application.processIdentifier),
+                    id: "macos:\(bundleID):\(application.processIdentifier)",
                     bundleId: bundleID,
                     processId: application.processIdentifier,
                     label: application.localizedName
@@ -74,180 +75,156 @@ public final class SystemAccessibilityProvider: ObservationProviding, AttributeR
         }.sorted { $0.id < $1.id }
     }
 
-    public func query(surfaceId: String, selector: [String: JSONValue]) throws -> [AccessibilityElementDescription] {
+    public nonisolated func query(surfaceId: String, selector: [String: JSONValue]) throws -> [AccessibilityElementDescription] {
         try observe(surfaceId: surfaceId, selector: selector).elements
     }
 
-    public func observe(surfaceId: String, selector: [String: JSONValue]) throws -> NativeObservation {
-        if ownProcess(surfaceId) && !Thread.isMainThread { return try DispatchQueue.main.sync { try observe(surfaceId: surfaceId, selector: selector) } }
-        lock.lock(); defer { lock.unlock() }
+    public nonisolated func observe(surfaceId: String, selector: [String: JSONValue]) throws -> NativeObservation {
+        try onMain { try observeSelectedSurface(surfaceId, selector: selector) }
+    }
+
+    private func observeSelectedSurface(_ surfaceID: String, selector: [String: JSONValue]) throws -> NativeObservation {
         try requireAuthorization()
-        let surface = try requireSurface(surfaceId)
-        let generation = try nativeProcessGeneration(pid_t(surface.processId))
+        let surface = try requireSurface(surfaceID)
         let allowedKeys: Set<String> = ["role", "title", "identifier", "limit", "windowId"]
-        guard Set(selector.keys).isSubset(of: allowedKeys) else { throw RuntimeError.invalidRequest("unsupported Accessibility selector") }
+        guard Set(selector.keys).isSubset(of: allowedKeys) else {
+            throw RuntimeError.invalidRequest("unsupported Accessibility selector")
+        }
         for key in ["role", "title", "identifier", "windowId"] {
-            if let v = selector[key], v.stringValue == nil { throw RuntimeError.invalidRequest("selector must use string values") }
+            if let value = selector[key], value.stringValue == nil {
+                throw RuntimeError.invalidRequest("selector must use string values")
+            }
         }
         let requestedLimit = selector["limit"].flatMap(numberValue) ?? Double(policy.maxResults)
-        guard requestedLimit.isFinite, requestedLimit.rounded() == requestedLimit, requestedLimit >= 1, requestedLimit <= 500 else { throw RuntimeError.invalidRequest("invalid query limit") }
+        guard requestedLimit.isFinite, requestedLimit.rounded() == requestedLimit,
+              requestedLimit >= 1, requestedLimit <= 500 else {
+            throw RuntimeError.invalidRequest("invalid query limit")
+        }
         let limit = min(policy.maxResults, Int(requestedLimit))
-        let root = AXUIElementCreateApplication(pid_t(surface.processId))
-        AXUIElementSetMessagingTimeout(root, 0.25)
+        let appScope = try applicationScope(surface)
         let windowID = selector["windowId"]?.stringValue
-        var queryRoot = root
+        let scope: AccessibilityScope
         if let windowID {
-            queryRoot = try exactWindow(root: root, pid: surface.processId, windowID: windowID)
+            scope = try AccessibilityScope(
+                pid: appScope.pid, processStartID: appScope.processStartID,
+                window: compatibilityWindow(windowID, in: appScope)
+            )
+        } else {
+            scope = appScope
         }
-        let start = DispatchTime.now().uptimeNanoseconds
-        var queue: [(AXUIElement, Int)] = [(queryRoot, 0)]
-        var cursor = 0
+        let native = try translatingAccessibilityErrors {
+            let options = try AccessibilityOptions(
+                maxElements: 5_000, maxDepth: policy.maxDepth, includeText: true, timeout: 2
+            )
+            return try SystemAccessibilityObserver(options: options).observe(scope: scope)
+        }
+
+        let matching = native.elements.lazy.filter { element in
+            [("role", "AXRole"), ("title", "AXTitle"), ("identifier", "AXIdentifier")].allSatisfy { key, attribute in
+                guard let expected = selector[key]?.stringValue else { return true }
+                return element.attributes[attribute]?.stringValue == expected
+            }
+        }.prefix(limit)
+        var handles: [String: AccessibilityElementHandle] = [:]
         var results: [AccessibilityElementDescription] = []
-        var incomplete = false
-        var reason: String?
-        while cursor < queue.count {
-            if cursor >= 5000 || DispatchTime.now().uptimeNanoseconds - start > 2_000_000_000 {
-                incomplete = true; reason = "native read budget exceeded"; break
-            }
-            let (element, depth) = queue[cursor]; cursor += 1
-            AXUIElementSetMessagingTimeout(element, 0.25)
-            let match = matchesKnown(element, selector: selector)
-            if match == nil { incomplete = true; reason = "selector attribute unavailable" }
-            if match == true {
-                results.append(try describe(element, surface: surface, generation: generation))
-                if results.count >= limit { incomplete = true; reason = "result limit reached"; break }
-            }
-            var childrenValue: CFTypeRef?
-            let status = AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &childrenValue)
-            let children = childrenValue as? [AXUIElement] ?? []
-            if status != .success && status != .noValue && status != .attributeUnsupported {
-                incomplete = true; reason = "children unavailable"
-            }
-            if !children.isEmpty {
-                if depth >= policy.maxDepth { incomplete = true; reason = "depth limit reached" }
-                else if queue.count + children.count > 5000 { incomplete = true; reason = "node limit reached" }
-                else { queue.append(contentsOf: children.map { ($0, depth + 1) }) }
-            }
+        for element in matching {
+            let id = UUID().uuidString.lowercased()
+            handles[id] = element.handle
+            results.append(describe(element, id: id, surfaceID: surfaceID))
         }
-        guard try nativeProcessGeneration(surface.processId) == generation else { throw RuntimeError.staleReference("process changed during observation") }
-        let now = Date()
-        let expiry = DispatchTime.now().uptimeNanoseconds + 15_000_000_000
-        observations = observations.filter { $0.value.1 > DispatchTime.now().uptimeNanoseconds }
-        references = references.filter { $0.value.expires > DispatchTime.now().uptimeNanoseconds }
-        if observations.count >= 128 { observations.removeAll() }
-        let target = NativeTargetReference(surfaceId: surfaceId, producerId: producerID, processGeneration: generation, windowId: windowID)
+        let observed = Date()
+        let now = DispatchTime.now().uptimeNanoseconds
+        let expires = now + 15_000_000_000
+        let target = NativeTargetReference(
+            surfaceId: surfaceID, producerId: producerID,
+            processGeneration: scope.processStartID, windowId: windowID
+        )
         let id = UUID().uuidString.lowercased()
-        observations[id] = (target, expiry, Set(results.map(\.id)), windowID == nil ? nil : queryRoot)
-        return NativeObservation(id: id, target: target, observedAt: nativeTimestamp(now), expiresAt: nativeTimestamp(now.addingTimeInterval(15)), coordinateSpace: "screen-points", completeness: incomplete ? "partial" : "complete", reason: reason, visited: cursor, elements: results)
+        retain(Observation(id: id, target: target, expires: expires, native: native, handles: handles), now: now)
+        let limitReached = results.count == limit
+        return NativeObservation(
+            id: id, target: target, observedAt: native.status.observedAt ?? nativeTimestamp(observed),
+            expiresAt: nativeTimestamp(observed.addingTimeInterval(15)), coordinateSpace: "screen-points",
+            completeness: limitReached ? "partial" : native.status.state,
+            reason: limitReached ? "result limit reached" : native.status.detail,
+            visited: native.elements.count, elements: results
+        )
     }
 
-    public func validateObservation(id: String, target: NativeTargetReference) throws {
-        if ownProcess(target.surfaceId) && !Thread.isMainThread { return try DispatchQueue.main.sync { try validateObservation(id: id, target: target) } }
-        lock.lock(); defer { lock.unlock() }
-        guard let snapshot = observations[id], snapshot.0 == target,
-              snapshot.1 > DispatchTime.now().uptimeNanoseconds else { throw RuntimeError.staleReference("observation is expired or foreign") }
-        let surface = try requireSurface(target.surfaceId)
-        guard try nativeProcessGeneration(surface.processId) == target.processGeneration else { throw RuntimeError.staleReference("observed process changed") }
-        if let windowID = target.windowId, let observedWindow = snapshot.3 {
-            let root = AXUIElementCreateApplication(surface.processId)
-            AXUIElementSetMessagingTimeout(root, 0.25)
-            let liveWindow = try exactWindow(root: root, pid: surface.processId, windowID: windowID)
-            guard CFEqual(liveWindow, observedWindow) else { throw RuntimeError.staleReference("observed window identity changed") }
-        }
-    }
-
-    public func validateElement(observationId: String, elementId: String) throws {
-        lock.lock(); defer { lock.unlock() }
-        guard let snapshot = observations[observationId], snapshot.1 > DispatchTime.now().uptimeNanoseconds,
-              snapshot.2.contains(elementId) else { throw RuntimeError.staleReference("element does not belong to the observation") }
-    }
-
-    private func exactWindow(root: AXUIElement, pid: Int32, windowID: String) throws -> AXUIElement {
-        guard let id = UInt32(windowID),
-              let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
-              let info = windows.first,
-              (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
-              let bounds = info[kCGWindowBounds as String] as? [String: Any],
-              let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { throw RuntimeError.staleReference("exact window is unavailable") }
-        let candidates = elementArrayAttribute(root, kAXWindowsAttribute as String).filter { element in
-            guard let b = nativeBounds(element) else { return false }
-            return abs(b.x - rect.origin.x) < 1 && abs(b.y - rect.origin.y) < 1 && abs(b.width - rect.width) < 1 && abs(b.height - rect.height) < 1
-        }
-        guard candidates.count == 1 else { throw RuntimeError.unavailable("window cannot be uniquely correlated with Accessibility") }
-        return candidates[0]
-    }
-
-    public func perform(surfaceId: String, elementId: String, action: String) throws {
-        if ownProcess(surfaceId) && !Thread.isMainThread { return try DispatchQueue.main.sync { try perform(surfaceId: surfaceId, elementId: elementId, action: action) } }
-        lock.lock(); defer { lock.unlock() }
-        try requireAuthorization()
-        guard action.hasPrefix("AX"), !action.contains("\n") else {
-            throw RuntimeError.invalidRequest("invalid Accessibility action")
-        }
-        let reference = try resolve(surfaceId: surfaceId, elementId: elementId)
-        var names: CFArray?
-        guard AXUIElementCopyActionNames(reference.element, &names) == .success,
-              let supported = names as? [String], supported.contains(action) else {
-            throw RuntimeError.denied("Accessibility action is not supported by the element")
-        }
-        guard AXUIElementPerformAction(reference.element, action as CFString) == .success else {
-            throw RuntimeError.nativeFailure("Accessibility action failed")
+    public nonisolated func validateObservation(id: String, target: NativeTargetReference) throws {
+        try onMain {
+            guard let observation = currentObservation(id), observation.target == target else {
+                throw RuntimeError.staleReference("observation is expired or foreign")
+            }
+            let surface = try requireSurface(target.surfaceId)
+            guard try applicationScope(surface).processStartID == target.processGeneration else {
+                throw RuntimeError.staleReference("observed process changed")
+            }
+            if target.windowId != nil, let root = observation.native.elements.first {
+                // Ext revalidates the exact native window before reading even its root.
+                _ = try translatingAccessibilityErrors {
+                    try observation.native.read(element: root.handle, attribute: "AXRole")
+                }
+            }
         }
     }
 
-    public func setAttribute(surfaceId: String, elementId: String, attribute: String, value: JSONValue) throws {
-        if ownProcess(surfaceId) && !Thread.isMainThread { return try DispatchQueue.main.sync { try setAttribute(surfaceId: surfaceId, elementId: elementId, attribute: attribute, value: value) } }
-        lock.lock(); defer { lock.unlock() }
-        try requireAuthorization()
-        guard policy.allowedWritableAttributes.contains(attribute) else {
-            throw RuntimeError.denied("Accessibility attribute is not allowlisted")
+    public nonisolated func validateElement(observationId: String, elementId: String) throws {
+        try onMain {
+            guard currentObservation(observationId)?.handles[elementId] != nil else {
+                throw RuntimeError.staleReference("element does not belong to the observation")
+            }
         }
-        let reference = try resolve(surfaceId: surfaceId, elementId: elementId)
-        var settable = DarwinBoolean(false)
-        guard AXUIElementIsAttributeSettable(reference.element, attribute as CFString, &settable) == .success,
-              settable.boolValue else {
-            throw RuntimeError.denied("Accessibility attribute is not settable")
+    }
+
+    public nonisolated func perform(surfaceId: String, elementId: String, action: String) throws {
+        try onMain {
+            try requireAuthorization()
+            guard action.hasPrefix("AX"), !action.contains("\n") else {
+                throw RuntimeError.invalidRequest("invalid Accessibility action")
+            }
+            let (native, handle) = try resolve(surfaceId: surfaceId, elementId: elementId)
+            try translatingAccessibilityErrors(unsupported: .denied("Accessibility action is not supported by the element")) {
+                try native.perform(element: handle, action: action)
+            }
         }
-        let nativeValue: CFTypeRef
-        switch value {
-        case .string(let decoded): nativeValue = decoded as CFString
-        case .bool(let decoded): nativeValue = decoded as CFBoolean
-        case .number(let decoded):
-            guard decoded.isFinite else { throw RuntimeError.invalidRequest("attribute number must be finite") }
-            nativeValue = decoded as CFNumber
-        case .object(let object):
-            if attribute == kAXPositionAttribute as String, object.count == 2,
-               case .number(let x) = object["x"], case .number(let y) = object["y"], x.isFinite, y.isFinite,
-               abs(x) <= 1_000_000, abs(y) <= 1_000_000 {
-                var point = CGPoint(x: x, y: y)
-                guard let encoded = AXValueCreate(.cgPoint, &point) else { throw RuntimeError.invalidRequest("invalid position") }
-                nativeValue = encoded
-            } else if attribute == kAXSizeAttribute as String, object.count == 2,
-                      case .number(let width) = object["width"], case .number(let height) = object["height"],
-                      width.isFinite, height.isFinite, width > 0, height > 0, width <= 100_000, height <= 100_000 {
-                var size = CGSize(width: width, height: height)
-                guard let encoded = AXValueCreate(.cgSize, &size) else { throw RuntimeError.invalidRequest("invalid size") }
-                nativeValue = encoded
-            } else if attribute == kAXSelectedTextRangeAttribute as String, object.count == 2,
-                      case .number(let location) = object["location"], case .number(let length) = object["length"],
-                      location.isFinite, length.isFinite, location >= 0, length >= 0,
-                      location.rounded() == location, length.rounded() == length, location + length <= 1_000_000 {
-                // AX text offsets are UTF-16 units, not bytes or grapheme indices.
-                var range = CFRange(location: Int(location), length: Int(length))
-                guard let encoded = AXValueCreate(.cfRange, &range) else { throw RuntimeError.invalidRequest("invalid text range") }
-                nativeValue = encoded
-            } else { throw RuntimeError.invalidRequest("unsupported structured Accessibility value") }
-        default: throw RuntimeError.invalidRequest("unsupported Accessibility attribute value")
+    }
+
+    public nonisolated func setAttribute(surfaceId: String, elementId: String, attribute: String, value: JSONValue) throws {
+        try onMain {
+            try requireAuthorization()
+            guard policy.allowedWritableAttributes.contains(attribute) else {
+                throw RuntimeError.denied("Accessibility attribute is not allowlisted")
+            }
+            let (native, handle) = try resolve(surfaceId: surfaceId, elementId: elementId)
+            let typed = try attributeValue(value, attribute: attribute)
+            try translatingAccessibilityErrors(unsupported: .denied("Accessibility attribute is not settable")) {
+                try native.set(element: handle, attribute: attribute, value: typed)
+            }
         }
-        guard AXUIElementSetAttributeValue(reference.element, attribute as CFString, nativeValue) == .success else {
-            throw RuntimeError.nativeFailure("Accessibility attribute update failed")
+    }
+
+    public nonisolated func readAttribute(surfaceId: String, elementId: String, attribute: String) throws -> JSONValue? {
+        try onMain {
+            try requireAuthorization()
+            guard policy.allowedWritableAttributes.contains(attribute) else {
+                throw RuntimeError.denied("attribute readback is not allowlisted")
+            }
+            let (native, handle) = try resolve(surfaceId: surfaceId, elementId: elementId)
+            return try translatingAccessibilityErrors {
+                try native.read(element: handle, attribute: attribute)?.wireValue
+            }
         }
+    }
+
+    // Keep the synchronous provider interface while retaining Ext handles on its main actor.
+    private nonisolated func onMain<T: Sendable>(_ operation: @MainActor () throws -> T) rethrows -> T {
+        if Thread.isMainThread { return try MainActor.assumeIsolated(operation) }
+        return try DispatchQueue.main.sync(execute: operation)
     }
 
     private func requireAuthorization() throws {
-        guard authorized else {
-            throw RuntimeError.unavailable("Accessibility consent is not granted")
-        }
+        guard authorized else { throw RuntimeError.unavailable("Accessibility consent is not granted") }
     }
 
     private func requireSurface(_ id: String) throws -> AccessibilitySurface {
@@ -257,138 +234,172 @@ public final class SystemAccessibilityProvider: ObservationProviding, AttributeR
         return surface
     }
 
-    private func resolve(surfaceId: String, elementId: String) throws -> Reference {
+    private func applicationScope(_ surface: AccessibilitySurface) throws -> AccessibilityScope {
+        let scope = try translatingAccessibilityErrors { try AccessibilityScope.application(pid: Int(surface.processId)) }
+        guard let application = NSRunningApplication(processIdentifier: surface.processId),
+              !application.isTerminated, application.bundleIdentifier == surface.bundleId else {
+            throw RuntimeError.staleReference("application surface no longer belongs to the selected app")
+        }
+        return scope
+    }
+
+    private func resolve(surfaceId: String, elementId: String) throws -> (ScopedAccessibilityObservation, AccessibilityElementHandle) {
         let surface = try requireSurface(surfaceId)
-        lock.lock()
-        let reference = references[elementId]
-        lock.unlock()
-        guard let reference,
-              reference.surfaceId == surfaceId,
-              reference.processId == pid_t(surface.processId),
-              reference.expires > DispatchTime.now().uptimeNanoseconds,
-              reference.generation == (try nativeProcessGeneration(surface.processId)) else {
+        discardExpired()
+        guard let observation = observations.first(where: { $0.target.surfaceId == surfaceId && $0.handles[elementId] != nil }),
+              let handle = observation.handles[elementId],
+              try applicationScope(surface).processStartID == observation.target.processGeneration else {
             throw RuntimeError.staleReference("Accessibility element reference is unavailable or stale")
         }
-        return reference
+        return (observation.native, handle)
     }
 
-    private func describe(_ element: AXUIElement, surface: AccessibilitySurface, generation: String) throws -> AccessibilityElementDescription {
-        let id = UUID().uuidString.lowercased()
-        lock.lock()
-        references[id] = Reference(surfaceId: surface.id, processId: pid_t(surface.processId), element: element, generation: generation, expires: DispatchTime.now().uptimeNanoseconds + 15_000_000_000)
-        if references.count > policy.maxResults * 20 {
-            references.removeAll(keepingCapacity: true)
-            references[id] = Reference(surfaceId: surface.id, processId: pid_t(surface.processId), element: element, generation: generation, expires: DispatchTime.now().uptimeNanoseconds + 15_000_000_000)
+    private func currentObservation(_ id: String) -> Observation? {
+        discardExpired()
+        return observations.first(where: { $0.id == id })
+    }
+
+    private func discardExpired(now: UInt64 = DispatchTime.now().uptimeNanoseconds) {
+        observations.removeAll { $0.expires <= now }
+    }
+
+    private func retain(_ observation: Observation, now: UInt64) {
+        discardExpired(now: now)
+        var nodes = observations.reduce(observation.native.elements.count) { $0 + $1.native.elements.count }
+        var handles = observations.reduce(observation.handles.count) { $0 + $1.handles.count }
+        // Ext retains the entire bounded tree, including elements excluded by the selector.
+        while !observations.isEmpty &&
+                (observations.count >= 128 || handles > policy.maxResults * 20 || nodes > 20_000) {
+            let evicted = observations.removeFirst()
+            nodes -= evicted.native.elements.count
+            handles -= evicted.handles.count
         }
-        lock.unlock()
-        let actions = actionNames(element)
-        let settable = policy.allowedWritableAttributes.filter { attribute in
-            var result = DarwinBoolean(false)
-            return AXUIElementIsAttributeSettable(element, attribute as CFString, &result) == .success && result.boolValue
+        observations.append(observation)
+    }
+
+    private func compatibilityWindow(_ windowID: String, in scope: AccessibilityScope) throws -> WindowInfo {
+        guard let number = CGWindowID(windowID), number != kCGNullWindowID,
+              let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, number) as? [[String: Any]],
+              let info = windows.first(where: {
+                  ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == number &&
+                  ($0[kCGWindowOwnerPID as String] as? NSNumber)?.intValue == scope.pid
+              }),
+              let bounds = info[kCGWindowBounds as String] as? [String: Any],
+              let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              let x = Int(exactly: rect.origin.x.rounded(.towardZero)),
+              let y = Int(exactly: rect.origin.y.rounded(.towardZero)),
+              let width = Int(exactly: rect.width.rounded(.towardZero)),
+              let height = Int(exactly: rect.height.rounded(.towardZero)) else {
+            throw RuntimeError.staleReference("exact window is unavailable")
+        }
+        // Translate the protocol's decimal CGWindowID to the window identity used
+        // by the pinned Ext distribution. Ext checks the current AX window itself.
+        let identity = ["window", String(scope.pid), scope.processStartID, String(number)].joined(separator: "\0")
+        let digest = SHA256.hash(data: Data(identity.utf8)).prefix(12)
+        let id = "window:" + digest.map { String(format: "%02x", $0) }.joined()
+        return WindowInfo(id: id, pid: scope.pid, processStartID: scope.processStartID,
+                          bounds: SurfaceBounds(x: x, y: y, width: width, height: height),
+                          onScreen: (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false)
+    }
+
+    private func describe(_ element: ScopedAccessibilityElement, id: String, surfaceID: String) -> AccessibilityElementDescription {
+        let attributes = element.attributes
+        let bounds: NativeBounds?
+        if case .point(let x, let y) = attributes["AXPosition"],
+           case .size(let width, let height) = attributes["AXSize"],
+           x.isFinite, y.isFinite, width.isFinite, height.isFinite {
+            bounds = NativeBounds(x: x, y: y, width: width, height: height)
+        } else {
+            bounds = nil
+        }
+        var visible: [String: JSONValue] = [:]
+        for name in ["AXValue", "AXEnabled", "AXFocused", "AXSelected", "AXPosition", "AXSize", "AXSelectedTextRange"] {
+            visible[name] = attributes[name]?.wireValue
         }
         return AccessibilityElementDescription(
-            id: id,
-            surfaceId: surface.id,
-            role: stringAttribute(element, kAXRoleAttribute as String),
-            title: stringAttribute(element, kAXTitleAttribute as String),
-            identifier: stringAttribute(element, kAXIdentifierAttribute as String),
-            actions: actions,
-            settableAttributes: settable.sorted(),
-            bounds: nativeBounds(element),
-            attributes: nativeAttributes(element)
+            id: id, surfaceId: surfaceID, role: attributes["AXRole"]?.stringValue,
+            title: attributes["AXTitle"]?.stringValue, identifier: attributes["AXIdentifier"]?.stringValue,
+            actions: element.actions,
+            settableAttributes: policy.allowedWritableAttributes.filter(element.writableAttributes.contains).sorted(),
+            bounds: bounds, attributes: visible
         )
-    }
-
-    private func matchesKnown(_ element: AXUIElement, selector: [String: JSONValue]) -> Bool? {
-        for (key, attribute) in [("role", kAXRoleAttribute as String), ("title", kAXTitleAttribute as String), ("identifier", kAXIdentifierAttribute as String)] {
-            if let expected = selector[key]?.stringValue {
-                var value: CFTypeRef?
-                let status = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
-                if status == .attributeUnsupported || status == .noValue { return false }
-                guard status == .success, let actual = value as? String else { return nil }
-                if actual != expected { return false }
-            }
-        }
-        return true
-    }
-
-    private func ownProcess(_ surfaceID: String) -> Bool {
-        surfaceID.split(separator: ":").last.flatMap { Int32($0) } == getpid()
-    }
-
-    public func readAttribute(surfaceId: String, elementId: String, attribute: String) throws -> JSONValue? {
-        if ownProcess(surfaceId) && !Thread.isMainThread { return try DispatchQueue.main.sync { try readAttribute(surfaceId: surfaceId, elementId: elementId, attribute: attribute) } }
-        lock.lock(); defer { lock.unlock() }
-        try requireAuthorization()
-        guard policy.allowedWritableAttributes.contains(attribute) else { throw RuntimeError.denied("attribute readback is not allowlisted") }
-        return jsonAttribute(try resolve(surfaceId: surfaceId, elementId: elementId).element, attribute)
-    }
-
-    private func jsonAttribute(_ element: AXUIElement, _ name: String) -> JSONValue? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success, let value else { return nil }
-        if CFGetTypeID(value) == CFBooleanGetTypeID(), let n = value as? NSNumber { return .bool(n.boolValue) }
-        if let text = value as? String, text.utf8.count <= 16_384 { return .string(text) }
-        if let n = value as? NSNumber, n.doubleValue.isFinite { return .number(n.doubleValue) }
-        if let date = value as? Date { return .string(nativeTimestamp(date)) }
-        guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
-        let native = value as! AXValue
-        switch AXValueGetType(native) {
-        case .cgPoint:
-            var point = CGPoint.zero
-            if AXValueGetValue(native, .cgPoint, &point), point.x.isFinite, point.y.isFinite { return .object(["x": .number(point.x), "y": .number(point.y)]) }
-        case .cgSize:
-            var size = CGSize.zero
-            if AXValueGetValue(native, .cgSize, &size), size.width.isFinite, size.height.isFinite { return .object(["width": .number(size.width), "height": .number(size.height)]) }
-        case .cfRange:
-            var range = CFRange(location: 0, length: 0)
-            if AXValueGetValue(native, .cfRange, &range), range.location >= 0, range.length >= 0 { return .object(["location": .number(Double(range.location)), "length": .number(Double(range.length))]) }
-        default: break
-        }
-        return nil
-    }
-
-    private func nativeAttributes(_ element: AXUIElement) -> [String: JSONValue] {
-        var result: [String: JSONValue] = [:]
-        for name in [kAXValueAttribute, kAXEnabledAttribute, kAXFocusedAttribute, kAXSelectedAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXSelectedTextRangeAttribute] {
-            if let value = jsonAttribute(element, name as String) { result[name as String] = value }
-        }
-        return result
-    }
-
-    private func nativeBounds(_ element: AXUIElement) -> NativeBounds? {
-        var position: CFTypeRef?; var size: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
-              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
-              let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
-        var point = CGPoint.zero; var dimensions = CGSize.zero
-        guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { return nil }
-        return NativeBounds(x: point.x, y: point.y, width: dimensions.width, height: dimensions.height)
-    }
-
-    private func stringAttribute(_ element: AXUIElement, _ name: String) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
-        return value as? String
-    }
-
-    private func elementArrayAttribute(_ element: AXUIElement, _ name: String) -> [AXUIElement] {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success,
-              let result = value as? [AXUIElement] else { return [] }
-        return result
-    }
-
-    private func actionNames(_ element: AXUIElement) -> [String] {
-        var value: CFArray?
-        guard AXUIElementCopyActionNames(element, &value) == .success,
-              let result = value as? [String] else { return [] }
-        return result.sorted()
     }
 }
 
-private func surfaceID(bundleID: String, processID: pid_t) -> String {
-    "macos:\(bundleID):\(processID)"
+private func translatingAccessibilityErrors<T>(
+    unsupported: RuntimeError = .unavailable("Accessibility scope or attribute is unavailable"),
+    _ operation: () throws -> T
+) throws -> T {
+    do {
+        return try operation()
+    } catch let error as AccessibilityControlError {
+        switch error {
+        case .invalidInput: throw RuntimeError.invalidRequest("invalid Accessibility input")
+        case .permissionDenied: throw RuntimeError.unavailable("Accessibility consent is not granted")
+        case .staleReference: throw RuntimeError.staleReference("Accessibility target or element is stale")
+        case .outOfScope: throw RuntimeError.denied("Accessibility element is outside its observed scope")
+        case .unsupported: throw unsupported
+        case .nativeFailure: throw RuntimeError.nativeFailure("Accessibility operation failed")
+        }
+    } catch let error as AccessibilityObservationError {
+        switch error {
+        case .invalidLimit: throw RuntimeError.invalidRequest("invalid Accessibility observation limit")
+        case .timeout: throw RuntimeError.unavailable("Accessibility read budget exceeded")
+        case .canceled: throw RuntimeError.unavailable("Accessibility operation was canceled")
+        }
+    }
+}
+
+private extension AccessibilityAttributeValue {
+    var stringValue: String? {
+        guard case .string(let value) = self else { return nil }
+        return value
+    }
+
+    var wireValue: JSONValue? {
+        switch self {
+        case .string(let value): return value.utf8.count <= 16_384 ? .string(value) : nil
+        case .boolean(let value): return .bool(value)
+        case .number(let value): return .number(value)
+        case .point(let x, let y):
+            guard x.isFinite, y.isFinite else { return nil }
+            return .object(["x": .number(x), "y": .number(y)])
+        case .size(let width, let height):
+            guard width.isFinite, height.isFinite else { return nil }
+            return .object(["width": .number(width), "height": .number(height)])
+        case .range(let location, let length):
+            guard location >= 0, length >= 0 else { return nil }
+            return .object(["location": .number(Double(location)), "length": .number(Double(length))])
+        }
+    }
+}
+
+private func attributeValue(_ value: JSONValue, attribute: String) throws -> AccessibilityAttributeValue {
+    switch value {
+    case .string(let text): return .string(text)
+    case .bool(let flag): return .boolean(flag)
+    case .number(let number): return .number(number)
+    case .object(let fields):
+        guard fields.count == 2 else { break }
+        switch attribute {
+        case "AXPosition":
+            if case .number(let x) = fields["x"], case .number(let y) = fields["y"] {
+                return .point(x: x, y: y)
+            }
+        case "AXSize":
+            if case .number(let width) = fields["width"], case .number(let height) = fields["height"] {
+                return .size(width: width, height: height)
+            }
+        case "AXSelectedTextRange":
+            if case .number(let offset) = fields["location"], case .number(let count) = fields["length"],
+               let location = Int(exactly: offset), let length = Int(exactly: count) {
+                return .range(location: location, length: length)
+            }
+        default: break
+        }
+    default: break
+    }
+    throw RuntimeError.invalidRequest("unsupported Accessibility attribute value")
 }
 
 private func numberValue(_ value: JSONValue) -> Double? {

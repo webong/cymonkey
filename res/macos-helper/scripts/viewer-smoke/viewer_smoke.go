@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -24,10 +25,10 @@ import (
 
 const protocol = "cymonkey/v1alpha1"
 
-func run(helperPath, dir string) error {
+func run(helperPath, dir, mode string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	fixture, err := startFixture(ctx, dir)
+	fixture, err := startFixture(ctx, dir, mode)
 	if err != nil {
 		return err
 	}
@@ -63,7 +64,12 @@ func run(helperPath, dir string) error {
 			done <- err
 			return
 		}
-		done <- exercise(&rpc{ws: ws}, fixture)
+		control := &rpc{ws: ws}
+		if mode == "accessibility" {
+			done <- exerciseAccessibility(control, fixture)
+		} else {
+			done <- exercise(control, fixture)
+		}
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second}
 	defer server.Close()
@@ -76,7 +82,7 @@ func run(helperPath, dir string) error {
 	helper.Stderr = os.Stderr
 	helper.Env = append(os.Environ(),
 		"CYMONKEY_CONTROL_TOKEN="+token, "CYMONKEY_CONTROL_URL=ws://"+listener.Addr().String()+"/control",
-		"CYMONKEY_PROTOCOL="+protocol, "CYMONKEY_CONFIG="+filepath.Join(dir, "viewer-policy.json"))
+		"CYMONKEY_PROTOCOL="+protocol, "CYMONKEY_CONFIG="+filepath.Join(dir, "fixture-policy.json"))
 	if err := helper.Start(); err != nil {
 		return fmt.Errorf("launch signed helper: %w", err)
 	}
@@ -101,19 +107,21 @@ func run(helperPath, dir string) error {
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		log.Fatal("usage: viewer-smoke <signed-helper> <test-directory>")
+	if len(os.Args) != 4 || os.Args[3] != "viewer" && os.Args[3] != "accessibility" {
+		log.Fatal("usage: viewer-smoke <signed-helper> <test-directory> <viewer|accessibility>")
 	}
-	if err := run(os.Args[1], os.Args[2]); err != nil {
+	if err := run(os.Args[1], os.Args[2], os.Args[3]); err != nil {
 		log.Fatal(err)
 	}
 }
 
 type fixtureWindow struct {
-	PID, WindowNumber, X, Width, Height, Clicks, Hits, PointerEvents int
-	Scale, LastX, LastY                                              float64
-	Focused, AppActive, WindowServerVisible                          bool
-	LastPointer                                                      map[string]float64
+	PID, WindowNumber, X, Y, Width, Height, Clicks, Hits, PointerEvents int
+	Scale, LastX, LastY                                                 float64
+	Focused, AppActive, WindowServerVisible                             bool
+	LastPointer                                                         map[string]float64
+	AccessibilityPresses                                                int
+	AccessibilityText                                                   string
 }
 
 type liveFixture struct {
@@ -121,7 +129,7 @@ type liveFixture struct {
 	out *bufio.Scanner
 }
 
-func startFixture(ctx context.Context, dir string) (*liveFixture, error) {
+func startFixture(ctx context.Context, dir, mode string) (*liveFixture, error) {
 	socket := filepath.Join(dir, "fixture.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
 	if err != nil {
@@ -132,7 +140,11 @@ func startFixture(ctx context.Context, dir string) (*liveFixture, error) {
 		return nil, err
 	}
 	binary := filepath.Join(dir, "Cymonkey Viewer Fixture.app/Contents/MacOS/ViewerFixture")
-	if output, err := exec.CommandContext(ctx, binary, "--launch-owned-fixture").CombinedOutput(); err != nil {
+	args := []string{"--launch-owned-fixture"}
+	if mode == "accessibility" {
+		args = append(args, "--accessibility")
+	}
+	if output, err := exec.CommandContext(ctx, binary, args...).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("launch fixture: %w: %s", err, output)
 	}
 	conn, err := listener.AcceptUnix()
@@ -145,6 +157,229 @@ func startFixture(ctx context.Context, dir string) (*liveFixture, error) {
 		return nil, err
 	}
 	return &liveFixture{conn, bufio.NewScanner(conn)}, nil
+}
+
+type accessibilityElement struct {
+	ID, Identifier, Role, Title string
+	Actions, SettableAttributes []string
+	Bounds                      struct{ X, Y, Width, Height float64 }
+}
+
+type accessibilityObservation struct {
+	ID       string
+	Target   map[string]any
+	Elements []accessibilityElement
+}
+
+type accessibilityReceipt struct {
+	Dispatch string
+	Output   struct {
+		OK                      bool
+		Readback, ReadbackState string
+	}
+}
+
+func findAccessibilityElement(elements []accessibilityElement, identifier string) (accessibilityElement, error) {
+	var match accessibilityElement
+	for _, element := range elements {
+		if element.Identifier == identifier {
+			if match.ID != "" {
+				return accessibilityElement{}, fmt.Errorf("duplicate fixture identifier %s", identifier)
+			}
+			match = element
+		}
+	}
+	if match.ID == "" {
+		return accessibilityElement{}, fmt.Errorf("fixture element %s missing", identifier)
+	}
+	return match, nil
+}
+
+func exerciseAccessibility(r *rpc, f *liveFixture) error {
+	var capabilities []struct{ Name string }
+	if _, err := r.call("capabilities", nil, &capabilities); err != nil {
+		return err
+	}
+	for _, name := range []string{"ui.observe", "ui.query", "ui.action.invoke", "ui.attribute.set"} {
+		if !slices.ContainsFunc(capabilities, func(cap struct{ Name string }) bool { return cap.Name == name }) {
+			return fmt.Errorf("signed helper did not advertise %s; an Accessibility grant is required", name)
+		}
+	}
+	windows, err := f.focus("focusA", 0)
+	if err != nil {
+		return err
+	}
+	a, b := windows[0], windows[1]
+	if a.PID != b.PID || a.WindowNumber == b.WindowNumber ||
+		a.X != b.X || a.Y != b.Y || a.Width != b.Width || a.Height != b.Height {
+		return errors.New("fixture did not provide two distinct overlapping windows in the same app")
+	}
+	appSurface := fmt.Sprintf("macos:com.cymonkey.signed-viewer-fixture:%d", a.PID)
+	var described struct{ Surfaces []surface }
+	if _, err := r.call("describe", nil, &described); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(described.Surfaces, func(item surface) bool {
+		return item.ID == appSurface && item.Runtime == "macos-app" && item.Properties.ProcessID == a.PID
+	}) {
+		return errors.New("allowlisted fixture app is missing from describe")
+	}
+	selector := func(window fixtureWindow) map[string]any {
+		return map[string]any{"windowId": fmt.Sprint(window.WindowNumber)}
+	}
+	observe := func(window fixtureWindow) (accessibilityObservation, error) {
+		var observation accessibilityObservation
+		_, err := r.act("ui.observe", map[string]any{"surfaceId": appSurface, "selector": selector(window)}, &observation)
+		if err != nil {
+			return observation, err
+		}
+		producerID, _ := observation.Target["producerId"].(string)
+		processGeneration, _ := observation.Target["processGeneration"].(string)
+		if observation.ID == "" || observation.Target["surfaceId"] != appSurface ||
+			observation.Target["windowId"] != fmt.Sprint(window.WindowNumber) || producerID == "" || processGeneration == "" {
+			return observation, errors.New("scoped observation did not bind its exact fixture window")
+		}
+		return observation, nil
+	}
+	observationA, err := observe(a)
+	if err != nil {
+		return fmt.Errorf("observe window A: %w", err)
+	}
+	buttonA, err := findAccessibilityElement(observationA.Elements, "fixture.button.A")
+	if err != nil {
+		return err
+	}
+	fieldA, err := findAccessibilityElement(observationA.Elements, "fixture.field.A")
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(buttonA.Actions, "AXPress") || !slices.Contains(fieldA.SettableAttributes, "AXValue") {
+		return errors.New("fixture did not expose the press action and writable text attribute")
+	}
+	if buttonA.Bounds.Width <= 0 || buttonA.Bounds.Height <= 0 {
+		return errors.New("fixture button geometry is unavailable")
+	}
+	if _, err := f.focus("focusB", 1); err != nil {
+		return err
+	}
+	var queryA []accessibilityElement
+	if _, err := r.act("ui.query", map[string]any{"surfaceId": appSurface, "selector": selector(a)}, &queryA); err != nil {
+		return fmt.Errorf("query window A with B focused: %w", err)
+	}
+	if _, err := findAccessibilityElement(queryA, "fixture.button.A"); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(queryA, func(element accessibilityElement) bool {
+		return element.Identifier == "fixture.button.B" || element.Identifier == "fixture.field.B"
+	}) {
+		return errors.New("window A query escaped to focused window B")
+	}
+	observationB, err := observe(b)
+	if err != nil {
+		return fmt.Errorf("observe window B: %w", err)
+	}
+	buttonB, err := findAccessibilityElement(observationB.Elements, "fixture.button.B")
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(observationB.Elements, func(element accessibilityElement) bool {
+		return element.Identifier == "fixture.button.A" || element.Identifier == "fixture.field.A"
+	}) {
+		return errors.New("window B observation escaped to window A")
+	}
+	fmt.Println("PASS: ui.observe and ui.query stayed within their selected overlapping windows after focus changed")
+
+	press := func(observation accessibilityObservation, element accessibilityElement) (accessibilityReceipt, string, error) {
+		var receipt accessibilityReceipt
+		code, err := r.act("ui.action.invoke", map[string]any{
+			"surfaceId": appSurface, "observationId": observation.ID, "target": observation.Target,
+			"elementId": element.ID, "action": "AXPress",
+		}, &receipt)
+		return receipt, code, err
+	}
+	if _, code, err := press(observationA, buttonB); err == nil || code != "stale_reference" && code != "denied" {
+		return fmt.Errorf("foreign window element was not rejected: %s %v", code, err)
+	}
+	forged := accessibilityObservation{ID: observationA.ID, Target: observationB.Target}
+	if _, code, err := press(forged, buttonA); err == nil || code != "stale_reference" && code != "denied" {
+		return fmt.Errorf("forged window target was not rejected: %s %v", code, err)
+	}
+	if _, err := r.act("ui.query", map[string]any{
+		"surfaceId": fmt.Sprintf("macos:com.cymonkey.unapproved-fixture:%d", a.PID), "selector": selector(a),
+	}, &queryA); err == nil {
+		return errors.New("application surface outside the allowlist was accepted")
+	}
+	fmt.Println("PASS: the signed helper rejected a foreign element, a mismatched window target, and an unapproved app surface")
+
+	receipt, code, err := press(observationA, buttonA)
+	if err != nil || receipt.Dispatch != "dispatched" || !receipt.Output.OK {
+		return fmt.Errorf("press window A from its original observation: %s %v", code, err)
+	}
+	if _, err := f.waitForPresses(1); err != nil {
+		return err
+	}
+	if _, err := f.focus("focusB", 1); err != nil {
+		return err
+	}
+	const updated = "Updated A through Cymonkey"
+	code, err = r.act("ui.attribute.set", map[string]any{
+		"surfaceId": appSurface, "observationId": observationA.ID, "target": observationA.Target,
+		"elementId": fieldA.ID, "attribute": "AXValue", "value": updated,
+	}, &receipt)
+	if err != nil || receipt.Dispatch != "dispatched" || !receipt.Output.OK ||
+		receipt.Output.Readback != updated || receipt.Output.ReadbackState != "matches" {
+		return fmt.Errorf("write/read back window A: %+v %s %v", receipt, code, err)
+	}
+	state, err := f.waitForPresses(1)
+	if err != nil {
+		return err
+	}
+	if state[0].AccessibilityPresses != 1 || state[1].AccessibilityPresses != 0 ||
+		state[0].AccessibilityText != updated || state[1].AccessibilityText != "Initial B" {
+		return fmt.Errorf("verified action or write landed outside window A: %+v", state)
+	}
+	fmt.Println("PASS: an observation-bound press and attribute write/readback reached only window A with window B focused")
+
+	if _, err := f.state("replaceButtonA"); err != nil {
+		return err
+	}
+	if _, code, err := press(observationA, buttonA); err == nil || code != "stale_reference" {
+		return fmt.Errorf("replaced element was not rejected as stale: %s %v", code, err)
+	}
+	replacementObservation, err := observe(a)
+	if err != nil {
+		return err
+	}
+	replacement, err := findAccessibilityElement(replacementObservation.Elements, buttonA.Identifier)
+	if err != nil {
+		return err
+	}
+	if replacement.ID == buttonA.ID || replacement.Title != buttonA.Title ||
+		replacement.Role != buttonA.Role || replacement.Bounds != buttonA.Bounds {
+		return errors.New("fixture did not replace the element in place with the same selector attributes")
+	}
+	receipt, code, err = press(replacementObservation, replacement)
+	if err != nil || receipt.Dispatch != "dispatched" || !receipt.Output.OK {
+		return fmt.Errorf("press fresh replacement: %s %v", code, err)
+	}
+	state, err = f.waitForPresses(2)
+	if err != nil {
+		return err
+	}
+	if state[0].AccessibilityPresses != 2 || state[1].AccessibilityPresses != 0 {
+		return fmt.Errorf("replacement identity check dispatched to the wrong element: %+v", state)
+	}
+	fmt.Println("PASS: identical in-place replacement rejected the old element; a fresh observation allowed the new element")
+	return nil
+}
+
+func (f *liveFixture) waitForPresses(count int) ([2]fixtureWindow, error) {
+	state, err := f.state("state")
+	for attempt := 0; err == nil && state[0].AccessibilityPresses < count && attempt < 25; attempt++ {
+		time.Sleep(40 * time.Millisecond)
+		state, err = f.state("state")
+	}
+	return state, err
 }
 
 func (f *liveFixture) state(command string) ([2]fixtureWindow, error) {

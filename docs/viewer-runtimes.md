@@ -64,8 +64,9 @@ fallback.
 
 ## macOS mapping
 
-`res/macos-helper` is the reference application helper. It already
-maps allowlisted Apple Event commands and bounded Accessibility calls.
+`res/macos-helper` is the reference application helper. It maps allowlisted
+Apple Event commands and uses Ext for bounded, target-scoped Accessibility
+observations and live element actions.
 For `macos-viewer`, it uses ext for window discovery, selected-window PNG
 capture, and window-local input. Cymonkey still owns allowlists, approvals,
 capture receipts, and dispatch. Viewer IDs are opaque; select one returned
