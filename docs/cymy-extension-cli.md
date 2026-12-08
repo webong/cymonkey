@@ -416,8 +416,23 @@ cymy computer-use run --agent codex --task 'Read the title of the active Firefox
 
 ### Connect a viewer or SDK directly
 
-An MCP client can start `cymy computer-use mcp --provider agent-desktop` or
-`cymy computer-use mcp --provider open-computer-use` as its stdio server.
+An MCP client selects its stdio server with `cymy computer-use mcp --provider NAME`.
+The built-in launch configurations cover `cua-driver`, `agent-desktop` and
+`open-computer-use`. A host can register another stdio MCP executable on PATH,
+or override arguments for a built-in executable, using a JSON map. For example:
+
+```sh
+export CYMONKEY_COMPUTER_PROVIDERS='{"my-desktop":["serve","--stdio"]}'
+cymy computer-use tools
+cymy computer-use mcp --provider my-desktop
+```
+
+The same registration works with `--agent codex+my-desktop`. Ledger discovers
+the executable and the client uses the selected server's advertised tool schema.
+Codex Computer Use (Sky) uses its separate Codex app-server approval flow.
+For a foreground Chrome extension action with agent-desktop, a host can
+explicitly configure `{"agent-desktop":["--headed","mcp"]}` for that invocation.
+
 This path needs the provider executable and ext Ledger. Keep the connection
 open across observation and action so the provider can resolve element references.
 

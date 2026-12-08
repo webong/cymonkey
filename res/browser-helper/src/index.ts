@@ -40,3 +40,5 @@ export type {ControlCall, ControlResponse, ControlTransport} from './generated/b
 export * from './userscript-runtime/index.js';
 export {DeviceViewer} from './device-viewer.js';
 export type {DeviceViewerOptions, DeviceViewerConnectOptions, DeviceViewerSignal, DeviceViewerDiagnostics, DeviceViewerRoute, DeviceViewerMedia, PointerButton} from './device-viewer.js';
+export {createFirefoxReaderView, createAgentDesktopReaderView} from './reader-view.js';
+export type {ReaderViewDriver, ReaderViewState} from './reader-view.js';

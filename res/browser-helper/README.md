@@ -113,6 +113,40 @@ sandbox pages.
 tab, package runtime, sandbox, or caller-supplied main-world executor. The
 integrating host authenticates that caller before using the router.
 
+## Reader View in an existing browser
+
+A consuming app can show a Reader View control for the article tab it owns.
+Supply a `readerView` driver when constructing `createEngineRouter`. Use the
+same viewer request for either browser. For example, a toolbar can set the
+desired state and use the returned `{available, enabled}` to update its button.
+
+```js
+const target = {tabId};
+const reader = request => router.call({delivery: 'viewer', target, request});
+await reader({method: 'capabilities'});
+await reader({method: 'act', params: {name: 'reader.get'}});
+await reader({method: 'act', params: {name: 'reader.set', input: {enabled: true}}});
+```
+
+A Firefox extension host can supply `createFirefoxReaderView(browser.tabs)`.
+For desktop control the host can inject any `ReaderViewDriver` implementing
+`get(tabId)` and `set(tabId, enabled)`. The supplied macOS
+`createAgentDesktopReaderView` adapter accepts three callbacks:
+
+- `target(tabId)` resolves a host-owned tab to its current `windowId`,
+  `articleURL`, and `browser` (`chrome` or `firefox`). Supply the installed
+  Reader View `extensionId` for Chrome.
+- `snapshot(windowId)` returns the `{tree}` data from `desktop_snapshot`.
+- `click(ref)` calls `desktop_click` with the snapshot reference on the same
+  MCP connection.
+
+The desktop adapter operates on the selected article in that window. It
+checks the address and uses English browser toolbar controls. Pin the Reader
+View extension in Chrome. Its toolbar button can require agent-desktop's
+headed mode. Firefox uses its native reader control. Browser permission,
+extension installation, and session restoration remain host/profile settings.
+See the [provider selection guide](../../docs/cymy-extension-cli.md#connect-a-viewer-or-sdk-directly).
+
 ## Device viewer
 
 `DeviceViewer` and the minimal browser UI in `viewer/` attach a macOS,
