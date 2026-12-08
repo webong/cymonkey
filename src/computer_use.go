@@ -124,6 +124,33 @@ type computerAgent struct {
 	providerArgs []string
 }
 
+// Selection is deferred until an adapter actually needs desktop interaction.
+func automaticComputerAgent(programs []ledger.Program) string {
+	available := map[string]bool{}
+	for _, p := range programs {
+		if p.Path != "" {
+			available[p.Name] = true
+		}
+	}
+	if !available["codex"] {
+		return ""
+	}
+	if available["codex-sky"] {
+		return "codex"
+	}
+	for _, name := range desktopProviders {
+		if available[name] {
+			return "codex+" + name
+		}
+	}
+	for _, p := range programs {
+		if p.Name != "codex" && available[p.Name] {
+			return "codex+" + p.Name
+		}
+	}
+	return ""
+}
+
 func resolveComputerAgent(ctx context.Context, name string) (*computerAgent, error) {
 	providers, err := computerProviderArgs()
 	if err != nil {

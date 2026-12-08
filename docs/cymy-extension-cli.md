@@ -406,9 +406,15 @@ app-server session with on-request approval. When Sky asks to control an app,
 Cymonkey shows its request in a macOS dialog. Choose **Allow** to proceed or
 **Decline** to refuse. Sky can reuse an existing grant.
 
-Add `--computer-agent codex` to `cymy extension install` to delegate when the
-browser adapter reports `awaiting-browser-action`. The adapter verifies the
-installation after restart. To request a separate computer-use task directly:
+`cymy extension install` delegates when the adapter reports
+`awaiting-browser-action` with the staged source and browser profile.
+Choose a host default with `CYMONKEY_COMPUTER_AGENT=codex+agent-desktop`,
+or override it for a single install with `--computer-agent NAME`. Automatic
+selection checks Ledger for Codex and prefers Sky, then an installed desktop
+provider. Use `--computer-agent none` for the manual install flow. A host
+must install and trust the Codex adapter and grant its provider access to the
+target. The child agent reports a blocked outcome if its execution environment
+denies a tool call. The browser adapter verifies the installation after restart. To request a separate computer-use task directly:
 
 ```sh
 cymy computer-use run --agent codex --task 'Read the title of the active Firefox tab.'

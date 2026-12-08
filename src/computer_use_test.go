@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/webong/ext/pkg/ext-go/cengine/ledger"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/adapter"
 )
 
@@ -79,7 +80,13 @@ cat >> "$COMPUTER_TEST_LOG"
 			installFakeAdapter(t, "chrome", chromeOperations, map[string]string{
 				"extension.install": managementResponse("extension", "install", "awaiting-browser-action", notice),
 			}, map[string]string{"extension.install": "browser management progress: " + notice + "\n"})
-			err = extensionCommand([]string{"install", "--browser", "chrome", "--computer-agent", agent, "--source", "/fixture/source", "--revision", "sha256:example"}, io.Discard)
+			args := []string{"install", "--browser", "chrome", "--source", "/fixture/source", "--revision", "sha256:example"}
+			if tc.provider == "agent-desktop" {
+				t.Setenv("CYMONKEY_COMPUTER_AGENT", agent)
+			} else {
+				args = append(args, "--computer-agent", agent)
+			}
+			err = extensionCommand(args, io.Discard)
 			if status == "completed" && err != nil || status == "needs-user" && (err == nil || !strings.Contains(err.Error(), status)) {
 				t.Fatalf("outcome %s: %v", status, err)
 			}
@@ -124,5 +131,19 @@ func TestComputerUseConfiguredRelay(t *testing.T) {
 	}
 	if out.String() != "serve\nsingle argument\n" {
 		t.Fatal(out.String())
+	}
+}
+
+func TestAutomaticComputerAgent(t *testing.T) {
+	programs := []ledger.Program{{Name: "codex", Path: "/bin/codex"}, {Name: "local-desktop", Path: "/bin/local-desktop"}}
+	if automaticComputerAgent(programs) != "codex+local-desktop" {
+		t.Fatal("custom desktop not selected")
+	}
+	programs = append(programs, ledger.Program{Name: "codex-sky", Path: "/bin/sky"})
+	if automaticComputerAgent(programs) != "codex" {
+		t.Fatal("Sky not selected")
+	}
+	if automaticComputerAgent(programs[1:]) != "" {
+		t.Fatal("missing agent executable")
 	}
 }

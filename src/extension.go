@@ -238,7 +238,13 @@ func extensionActionContext(ctx context.Context, name string, input extensionAct
 			fields[key] = value
 		}
 	}
-	if input.ComputerAgent == "" {
+	if name == "extension.install" && input.ComputerAgent == "" {
+		input.ComputerAgent = os.Getenv("CYMONKEY_COMPUTER_AGENT")
+		if input.ComputerAgent == "" {
+			input.ComputerAgent = "auto"
+		}
+	}
+	if name != "extension.install" || input.ComputerAgent == "none" {
 		return manageExtension(ctx, endpoint, spec.action, fields, progress)
 	}
 	// A handoff can be streamed and repeated as the final response.
@@ -265,11 +271,22 @@ func extensionActionContext(ctx context.Context, name string, input extensionAct
 		if err != nil {
 			return err
 		}
-		agent, err := resolveComputerAgent(ctx, input.ComputerAgent)
+		selection := input.ComputerAgent
+		if selection == "auto" {
+			programs, err := computerPrograms(ctx)
+			if err != nil {
+				return err
+			}
+			selection = automaticComputerAgent(programs)
+			if selection == "" {
+				return nil
+			} // Keep the native install flow available.
+		}
+		agent, err := resolveComputerAgent(ctx, selection)
 		if err != nil {
 			return err
 		}
-		return agent.run(ctx, "Assist with this browser-native extension installation. Scope your actions to the browser, profile and staged extension in the following JSON. Identify the matching process and window before interacting. Leave permission prompts for the user and return when user action is required. The adapter verifies installation.\n"+string(task), os.Stderr)
+		return agent.run(ctx, "Assist with this browser-native extension installation. Scope your actions to the browser, profile and staged extension in the following JSON. Identify the matching process and window before interacting. Complete the requested browser setup using its native controls, including Developer mode, Load unpacked and choosing the exact staged directory. If the operating system requires personal authorization, report needs-user. The adapter verifies installation.\n"+string(task), os.Stderr)
 	}
 	installCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

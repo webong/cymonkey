@@ -60,6 +60,7 @@ func TestExtensionPolicyMapsModeToThePolicyAction(t *testing.T) {
 }
 
 func TestExtensionInstallStreamsProgressThenTheResult(t *testing.T) {
+	t.Setenv("CYMONKEY_COMPUTER_AGENT", "none") // Exercise the manual progress path.
 	chrome := installFakeAdapter(t, "chrome", chromeOperations, map[string]string{
 		"extension.install": managementResponse("extension", "install", "awaiting-browser-action", `{"status":"awaiting-browser-action","nextAction":"Load unpacked"}`),
 	}, map[string]string{
