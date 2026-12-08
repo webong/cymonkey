@@ -170,6 +170,48 @@ Supply the reviewed unpacked Chrome extensions with
 `CYMONKEY_CHROME_READER_VIEW_DIR` and `CYMONKEY_CHROME_DARK_READER_DIR`, and the
 signed Firefox Dark Reader add-on with `CYMONKEY_FIREFOX_DARK_READER_XPI`.
 
+## Block ads and trackers for a selected site
+
+In a Chrome or Firefox extension host, declare the `declarativeNetRequest`
+and `storage` permissions. Supply `browser.declarativeNetRequest` (or
+`chrome.declarativeNetRequest`) as the browser adapter's `network` dependency.
+The host must also be able to read the selected tab's URL.
+
+```js
+const siteBlocking = createSiteBlockingDriver({
+  tabs: browser.tabs,
+  adapter,
+  trackerDomains: reviewedAdAndTrackerHostnames,
+});
+const router = createEngineRouter({
+  tabs: tabRouter,
+  executeMainWorld,
+  siteBlocking,
+  browserFeatures: {browser: browserFamily, authorize: authorizeFeatureForTab},
+});
+
+const target = {tabId: selectedTab.id, url: selectedTab.url};
+const {siteBlocking: state} = await router.browserFeatures.describe(target);
+const result = await router.browserFeatures.set(target, 'siteBlocking', true);
+```
+
+The host supplies a reviewed list of ad and tracker hostnames. After authorizing
+the selected tab and page, the toggle changes an extension-owned dynamic rule in
+that browser profile. The rule blocks third-party subresource requests to the
+listed domains when the initiating document's hostname matches an enabled site.
+Matching includes subdomains and spans schemes and ports. An enabled parent
+hostname also controls inherited blocking on its subdomains. Top-level
+navigations are excluded. Enabled sites are stored in the native rule and remain
+enabled until the host disables them or removes the extension's rule.
+
+To test with disposable profiles, set `CYMONKEY_CHROME_BIN` and
+`CYMONKEY_FIREFOX_BIN` to the browser executables, run
+`npm run build:browser-helper`, then run
+`node --test tests/site-blocking-live-test.mjs` from the repository root.
+The fixture checks that the same tracker request reaches the server with blocking
+off, fails before reaching the server with blocking on, and reaches the server
+from a separate control site while blocking is still on.
+
 ## Reader View in an existing browser
 
 A consuming app can show a Reader View control for the article tab it owns.

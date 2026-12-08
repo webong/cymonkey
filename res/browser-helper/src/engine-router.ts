@@ -5,11 +5,13 @@ import {createViewerHandler} from './viewer-actions.js';
 import {createViewerVideoMotion, type ViewerVideoMotionOptions} from './viewer-video-motion.js';
 import type {DarkModeDriver} from './dark-mode.js';
 import type {ReaderViewDriver} from './reader-view.js';
+import type {SiteBlockingDriver} from './site-blocking.js';
 
 export type EngineDelivery = 'page-runtime' | 'augmentation-package' | 'sandbox' | 'viewer';
 export type EngineRouterDependencies = {
   readerView?: ReaderViewDriver;
   darkMode?: DarkModeDriver;
+  siteBlocking?: SiteBlockingDriver;
   browserFeatures?: BrowserFeatureOptions;
   videoMotion?: ViewerVideoMotionOptions;
   tabs: ReturnType<typeof createTabRouter>;
@@ -28,7 +30,8 @@ export function createEngineRouter(dependencies: EngineRouterDependencies) {
   const viewer = createViewerHandler(drivers);
   return {
     browserFeatures: dependencies.browserFeatures && createBrowserFeatureActions(
-      dependencies.browserFeatures, drivers, target => dependencies.tabs.resolve(target), viewer.runInTab,
+      dependencies.browserFeatures, {...drivers, siteBlocking: dependencies.siteBlocking},
+      target => dependencies.tabs.resolve(target), viewer.runInTab,
     ),
     videoMotion: dependencies.videoMotion && createViewerVideoMotion(
       dependencies.videoMotion, target => dependencies.tabs.resolve(target), viewer.runInTab,

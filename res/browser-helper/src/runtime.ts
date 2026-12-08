@@ -47,6 +47,8 @@ const ownerPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const eventsKey = 'cymonkey.browserAdapter.events.v1';
 const sequenceKey = 'cymonkey.browserAdapter.eventSequence.v1';
+// Use the pinned ext-web registry's ownership ledger to scope native reads.
+const networkOwnersKey = 'ext.web.networkOwners.v1';
 
 export function createBrowserAdapter(dependencies: BrowserAdapterDependencies) {
   if (!dependencies?.storage?.get || !dependencies.storage.set) throw new Error('browser storage adapter is required');
@@ -59,6 +61,32 @@ export function createBrowserAdapter(dependencies: BrowserAdapterDependencies) {
     queue = result.catch(() => undefined);
     return result;
   };
+
+  async function networkOwners() {
+    const owners = (await storage.get(networkOwnersKey))[networkOwnersKey];
+    return record(owners) ? owners : {};
+  }
+
+  function networkRegistry(owner: string, checkTarget?: () => Promise<void>, installing: number[] = []) {
+    if (!network) throw new Error('browser network-rule adapter is unavailable');
+    const scopedOwner = namespace(owner);
+    // Ext calls this read inside its serialized mutation, before updating the browser.
+    const checkedNetwork = checkTarget && {
+      async getDynamicRules() {
+        const current = await network.getDynamicRules();
+        if (installing.length) {
+          const owners = await networkOwners();
+          if (current.some(rule => installing.includes(rule.id) && owners[rule.id] !== scopedOwner)) {
+            throw new Error('Cannot replace a network rule outside the owner namespace');
+          }
+        }
+        await checkTarget();
+        return current;
+      },
+      updateDynamicRules: (changes: Parameters<typeof network.updateDynamicRules>[0]) => network.updateDynamicRules(changes),
+    };
+    return createRuleRegistry({network: checkedNetwork || network, storage, namespace: scopedOwner});
+  }
 
   async function appendEvent(type: string, owner: string, data: Record<string, unknown> = {}): Promise<BrowserAdapterEvent> {
     checkOwner(owner);
@@ -147,20 +175,24 @@ export function createBrowserAdapter(dependencies: BrowserAdapterDependencies) {
       },
     },
     network: {
-      async install(owner: string, rules: NetworkRule[]) {
+      async list(owner: string) {
         checkOwner(owner);
         if (!network) throw new Error('browser network-rule adapter is unavailable');
+        const owners = await networkOwners();
+        return (await network.getDynamicRules()).filter(rule => owners[rule.id] === namespace(owner));
+      },
+      async install(owner: string, rules: NetworkRule[], checkTarget?: () => Promise<void>) {
+        checkOwner(owner);
         const checked = checkRules(rules);
-        const ids = await createRuleRegistry({network, storage, namespace: namespace(owner)}).install(checked);
+        const ids = await networkRegistry(owner, checkTarget, checked.map(rule => rule.id)).install(checked);
         const result = {ids};
         await appendEvent('network.rules.installed', owner, result);
         return result;
       },
-      async remove(owner: string, ids: number[]) {
+      async remove(owner: string, ids: number[], checkTarget?: () => Promise<void>) {
         checkOwner(owner);
-        if (!network) throw new Error('browser network-rule adapter is unavailable');
         checkRuleIDs(ids);
-        const removed = await createRuleRegistry({network, storage, namespace: namespace(owner)}).remove(ids);
+        const removed = await networkRegistry(owner, checkTarget).remove(ids);
         const result = {ids: removed};
         await appendEvent('network.rules.removed', owner, result);
         return result;

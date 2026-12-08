@@ -1,8 +1,9 @@
 import type {DarkModeDriver} from './dark-mode.js';
 import type {ReaderViewDriver} from './reader-view.js';
+import type {SiteBlockingDriver} from './site-blocking.js';
 import type {createTabRouter} from './tabs.js';
 
-export type BrowserFeature = 'reader' | 'darkMode';
+export type BrowserFeature = 'reader' | 'darkMode' | 'siteBlocking';
 export type BrowserFeatureTarget = {tabId: number; url: string};
 export type BrowserFeatureTargetCheck = (observedURL?: string) => Promise<void>;
 export type BrowserFeatureImplementation = 'native' | 'extension';
@@ -34,7 +35,7 @@ export class BrowserFeatureError extends Error {
   }
 }
 
-type Drivers = {reader?: ReaderViewDriver; darkMode?: DarkModeDriver};
+type Drivers = {reader?: ReaderViewDriver; darkMode?: DarkModeDriver; siteBlocking?: SiteBlockingDriver};
 type ResolveTab = ReturnType<typeof createTabRouter>['resolve'];
 type RunInTab = <T>(tabId: number, run: () => Promise<T>) => Promise<T>;
 
@@ -69,6 +70,9 @@ export function createBrowserFeatureActions(
         if (feature === 'darkMode' && !webURL(tab.url)) {
           throw new BrowserFeatureError('unavailable', 'Dark Reader requires an ordinary web page');
         }
+        if (feature === 'siteBlocking' && !webURL(tab.url)) {
+          throw new BrowserFeatureError('unavailable', 'Site blocking requires an ordinary web page');
+        }
       },
     };
   }
@@ -81,7 +85,7 @@ export function createBrowserFeatureActions(
     const {target} = selection;
     const check: BrowserFeatureTargetCheck = observedURL => selection.check(feature, observedURL);
     const {browser} = options;
-    const implementation = browser === 'firefox' && feature === 'reader' ? 'native' : 'extension';
+    const implementation = feature === 'siteBlocking' || (browser === 'firefox' && feature === 'reader') ? 'native' : 'extension';
     const request = Object.freeze({target, browser, feature, implementation, ...operation});
     try {
       await check();
@@ -92,6 +96,11 @@ export function createBrowserFeatureActions(
       }
 
       await check();
+      if (feature === 'siteBlocking' && operation.operation === 'set') {
+        const state = await driver.set(target.tabId, operation.enabled, check);
+        await check();
+        return state.available ? {status: 'ready', implementation, enabled: state.enabled} : {status: 'unavailable'};
+      }
       let state = await driver.get(target.tabId);
       await check();
       if (operation.operation === 'set' && operation.enabled && !state.available &&
@@ -127,10 +136,11 @@ export function createBrowserFeatureActions(
       return runInTab(selection.target.tabId, async () => ({
         reader: await perform(selection, 'reader', {operation: 'describe'}),
         darkMode: await perform(selection, 'darkMode', {operation: 'describe'}),
+        ...(drivers.siteBlocking && {siteBlocking: await perform(selection, 'siteBlocking', {operation: 'describe'})}),
       }));
     },
     async set(input: BrowserFeatureTarget, feature: BrowserFeature, enabled: boolean) {
-      if (feature !== 'reader' && feature !== 'darkMode') throw new TypeError('Unknown browser feature');
+      if (feature !== 'reader' && feature !== 'darkMode' && feature !== 'siteBlocking') throw new TypeError('Unknown browser feature');
       if (typeof enabled !== 'boolean') throw new TypeError('Browser feature state requires a boolean');
       const selection = select(input);
       return runInTab(selection.target.tabId, () => perform(selection, feature, {operation: 'set', enabled}));

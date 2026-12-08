@@ -46,6 +46,8 @@ export {createFirefoxReaderView, createAgentDesktopReaderView} from './reader-vi
 export type {ReaderViewDriver, ReaderViewState} from './reader-view.js';
 export {createDarkReaderDriver, toggleDarkReaderPopup} from './dark-mode.js';
 export type {DarkModeDriver, DarkModeState} from './dark-mode.js';
+export {createSiteBlockingDriver} from './site-blocking.js';
+export type {SiteBlockingDriver, SiteBlockingOptions, SiteBlockingState} from './site-blocking.js';
 export {createVideoMotionSession} from './video-motion.js';
 export type {MotionOutput, MotionSample} from './video-motion.js';
 export type {ViewerVideoSelection, ViewerVideoMotionBinding, ViewerVideoMotionOptions, ViewerVideoMotionStart} from './viewer-video-motion.js';
