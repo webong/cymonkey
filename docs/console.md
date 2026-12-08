@@ -22,11 +22,12 @@ adapter, an `inference.provider/v1` package such as ext's `adapters/openai`.
 The Console then runs that package as a guest from the plugin store
 (`CYMONKEY_PLUGIN_DIR`), passing `baseURL` as the adapter's endpoint and the
 key from `apiKeyEnvironment`; `protocol` and `embeddingInputType` must be empty.
-An adapter model serves `generate` and `embed` tools and non-streaming
-generation only. Streaming, transcription and speech need the built-in
-protocol clients until ext's inference bridge returns streamed responses and
-its adapters implement those operations. ext's OpenAI adapter v0.1.0 also drops
-tool-call arguments; the Console refuses those responses.
+An adapter model serves what the adapter declares in its capabilities:
+`generate` always, streaming when it declares `stream`, and `embed`,
+`transcribe` and `synthesize` tools when it declares those. Streams and speech
+travel over `ext.stream`; a generation stream's final response is its
+`completed` event. A tool kind the adapter does not declare is refused when the
+Console starts.
 
 `tools` entries contain a Console `definition` and one of these binding kinds:
 

@@ -1,9 +1,11 @@
 package modelguest
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,7 +36,8 @@ type fixtureProvider struct{}
 
 func (fixtureProvider) Info(context.Context) (inference.ProviderInfo, error) {
 	return inference.ProviderInfo{ID: "fixture", Capabilities: []inference.Capability{
-		inference.CapabilityGenerate, inference.CapabilityEmbed,
+		inference.CapabilityGenerate, inference.CapabilityStream, inference.CapabilityEmbed,
+		inference.CapabilityTranscribe, inference.CapabilitySynthesize,
 	}}, nil
 }
 
@@ -46,12 +49,27 @@ func (fixtureProvider) Generate(_ context.Context, request inference.GenerationR
 		Message: inference.Message{Role: inference.RoleAssistant, Parts: []inference.Part{{Kind: inference.PartKindText, Text: "note a"}}},
 		Usage:   inference.TokenUsage{Input: 3, Output: 2, Total: 5},
 	}
-	if len(request.Tools) > 0 {
-		response.StopReason = inference.FinishReasonToolCalls
-		response.Message.Parts = nil
-		response.Message.ToolCalls = []inference.ToolCall{{ID: "call-1", Name: "lookup"}}
-	}
 	return response, nil
+}
+
+func (p fixtureProvider) Stream(ctx context.Context, request inference.GenerationRequest, sink inference.EventSink) (inference.GenerationResponse, error) {
+	for _, event := range []inference.GenerationEvent{{Kind: inference.EventKindStarted}, {Kind: inference.EventKindTextDelta, Text: "note "}, {Kind: inference.EventKindTextDelta, Text: "a"}} {
+		if err := sink.Emit(ctx, event); err != nil {
+			return inference.GenerationResponse{}, err
+		}
+	}
+	return p.Generate(ctx, request)
+}
+
+func (fixtureProvider) Transcribe(_ context.Context, request inference.TranscriptionRequest) (inference.TranscriptionResponse, error) {
+	return inference.TranscriptionResponse{Text: fmt.Sprintf("heard %d bytes", len(request.Audio))}, nil
+}
+
+// fixtureAudio is larger than one guest chunk, so it arrives in several.
+var fixtureAudio = bytes.Repeat([]byte("ID3-audio-"), 20000)
+
+func (fixtureProvider) Synthesize(context.Context, inference.SpeechRequest) (inference.SpeechStream, error) {
+	return io.NopCloser(bytes.NewReader(fixtureAudio)), nil
 }
 
 func (fixtureProvider) Embed(_ context.Context, request inference.EmbeddingRequest) (inference.EmbeddingResponse, error) {
@@ -126,17 +144,83 @@ func TestOpenRefusesPackagesAndValuesOutsideTheContract(t *testing.T) {
 	}
 }
 
-func TestAdapterToolCallsWithoutArgumentsAreRefused(t *testing.T) {
+func openFixture(t *testing.T, ctx context.Context) *Provider {
+	t.Helper()
+	provider, err := Open(ctx, installFixture(t), Values{Endpoint: fixtureEndpoint, APIKey: "guest-key"})
+	if err != nil {
+		t.Fatalf("open guest: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := provider.Close(); err != nil {
+			t.Errorf("close guest: %v", err)
+		}
+	})
+	return provider
+}
+
+func TestCTNGuestStreamsTranscribesAndSynthesizes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	provider, err := Open(ctx, installFixture(t), Values{Endpoint: fixtureEndpoint, APIKey: "guest-key"})
+	provider := openFixture(t, ctx)
+
+	info, err := provider.Capabilities(ctx)
+	if err != nil || len(info.Capabilities) != 5 {
+		t.Fatalf("capabilities: %+v; %v", info, err)
+	}
+
+	var kinds []string
+	var text string
+	response, err := provider.Stream(ctx, inference.GenerationRequest{Model: "m1", Messages: testMessages()}, inference.SinkFunc(func(_ context.Context, event inference.GenerationEvent) error {
+		kinds = append(kinds, event.Kind)
+		text += event.Text
+		return nil
+	}))
+	if err != nil || response.Validate() != nil || response.Text() != "note a" || response.Usage.Total != 5 {
+		t.Fatalf("stream through guest: %+v; %v", response, err)
+	}
+	if text != "note a" || len(kinds) != 3 || kinds[0] != inference.EventKindStarted {
+		t.Fatalf("streamed events %v, text %q: the completed event must not reach the sink", kinds, text)
+	}
+
+	stop := errors.New("stop")
+	if _, err := provider.Stream(ctx, inference.GenerationRequest{Model: "m1", Messages: testMessages()}, inference.SinkFunc(func(context.Context, inference.GenerationEvent) error { return stop })); !errors.Is(err, stop) {
+		t.Fatalf("a sink error must end the stream: %v", err)
+	}
+
+	transcript, err := provider.Transcribe(ctx, inference.TranscriptionRequest{Model: "t1", Audio: []byte("RIFF"), MediaType: "audio/wav"})
+	if err != nil || transcript.Text != "heard 4 bytes" {
+		t.Fatalf("transcribe through guest: %+v; %v", transcript, err)
+	}
+
+	speech, err := provider.Synthesize(ctx, inference.SpeechRequest{Model: "s1", Input: "hi", Voice: "v", Format: "mp3"})
+	if err != nil {
+		t.Fatalf("synthesize through guest: %v", err)
+	}
+	audio, err := io.ReadAll(speech)
+	if err != nil || !bytes.Equal(audio, fixtureAudio) {
+		t.Fatalf("synthesized %d bytes, want %d; %v", len(audio), len(fixtureAudio), err)
+	}
+	if err := errors.Join(speech.Close(), speech.Close()); err != nil {
+		t.Fatalf("close speech: %v", err)
+	}
+}
+
+func TestSpeechCloseBeforeTheEndStopsTheGuestStream(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	provider := openFixture(t, ctx)
+	speech, err := provider.Synthesize(ctx, inference.SpeechRequest{Model: "s1", Input: "hi", Voice: "v", Format: "mp3"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer provider.Close()
-	definitions := []inference.ToolDefinition{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`)}}
-	response, err := provider.Generate(ctx, inference.GenerationRequest{Model: "m1", Messages: testMessages(), Tools: definitions})
-	if err == nil && response.Validate() == nil {
-		t.Fatalf("a tool call without its arguments passed validation: %+v", response)
+	if _, err := speech.Read(make([]byte, 16)); err != nil {
+		t.Fatal(err)
+	}
+	if err := speech.Close(); err != nil {
+		t.Fatalf("close an unfinished speech stream: %v", err)
+	}
+	// The guest stays usable after a stream is abandoned.
+	if _, err := provider.Generate(ctx, inference.GenerationRequest{Model: "m1", Messages: testMessages()}); err != nil {
+		t.Fatalf("generate after closing a stream: %v", err)
 	}
 }

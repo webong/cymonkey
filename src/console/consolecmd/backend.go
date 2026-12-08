@@ -16,8 +16,8 @@ import (
 )
 
 // modelBackend is what one configured model can do. The Console's own
-// clients fill every field; an ext model adapter guest serves generation and
-// embeddings only.
+// clients fill every field; an ext model adapter guest fills the ones its
+// declared capabilities cover.
 type modelBackend struct {
 	generator   inference.Generator
 	embedder    inference.Embedder
@@ -29,11 +29,11 @@ type modelBackend struct {
 func (b *modelBackend) missing(kind string) string {
 	switch {
 	case kind == "embed" && b.embedder == nil:
-		return "is served by a model adapter without embeddings"
+		return "is served by a model adapter that does not declare embed"
 	case kind == "transcribe" && b.transcriber == nil:
-		return "is served by a model adapter, which does not transcribe yet"
+		return "is served by a model adapter that does not declare transcribe"
 	case kind == "synthesize" && b.synthesizer == nil:
-		return "is served by a model adapter, which does not synthesize speech yet"
+		return "is served by a model adapter that does not declare synthesize"
 	}
 	return ""
 }
@@ -77,23 +77,65 @@ func (h *consoleHost) openBackend(ctx context.Context, model consoleModel) (*mod
 		return nil, fmt.Errorf("model %q adapter %q: %w", model.ID, model.Adapter, err)
 	}
 	h.adapters = append(h.adapters, provider)
-	return &modelBackend{generator: configuredAdapter{provider: provider, options: model.Options}, embedder: provider}, nil
+	info, err := provider.Capabilities(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("model %q adapter %q capabilities: %w", model.ID, model.Adapter, err)
+	}
+	declared := map[inference.Capability]bool{}
+	for _, capability := range info.Capabilities {
+		declared[capability] = true
+	}
+	backend := &modelBackend{}
+	options := configuredAdapter{provider: provider, options: model.Options}
+	if declared[inference.CapabilityStream] {
+		backend.generator = configuredStreamingAdapter{options}
+	} else {
+		backend.generator = options
+	}
+	if declared[inference.CapabilityEmbed] {
+		backend.embedder = provider
+	}
+	if declared[inference.CapabilityTranscribe] {
+		backend.transcriber = provider
+	}
+	if declared[inference.CapabilitySynthesize] {
+		backend.synthesizer = provider
+	}
+	return backend, nil
 }
 
-// configuredAdapter fixes the host's native options on every request. It
-// does not implement inference.Streamer: ext's inference bridge does not yet
-// return a streamed response, so streaming such a model is unsupported.
+// configuredAdapter fixes the host's native options on every request.
 type configuredAdapter struct {
 	provider *modelguest.Provider
 	options  json.RawMessage
 }
 
-func (m configuredAdapter) Generate(ctx context.Context, r inference.GenerationRequest) (inference.GenerationResponse, error) {
+func (m configuredAdapter) request(r inference.GenerationRequest) (inference.GenerationRequest, error) {
 	if len(r.Options) > 0 {
-		return inference.GenerationResponse{}, errors.New("native options are fixed by the host binding")
+		return r, errors.New("native options are fixed by the host binding")
 	}
 	r.Options = append(json.RawMessage(nil), m.options...)
+	return r, nil
+}
+
+func (m configuredAdapter) Generate(ctx context.Context, r inference.GenerationRequest) (inference.GenerationResponse, error) {
+	r, err := m.request(r)
+	if err != nil {
+		return inference.GenerationResponse{}, err
+	}
 	return m.provider.Generate(ctx, r)
+}
+
+// configuredStreamingAdapter is a configuredAdapter whose adapter declares
+// stream, so the Console's router can stream through it.
+type configuredStreamingAdapter struct{ configuredAdapter }
+
+func (m configuredStreamingAdapter) Stream(ctx context.Context, r inference.GenerationRequest, sink inference.EventSink) (inference.GenerationResponse, error) {
+	r, err := m.request(r)
+	if err != nil {
+		return inference.GenerationResponse{}, err
+	}
+	return m.provider.Stream(ctx, r, sink)
 }
 
 // consolePluginRoot is the store that holds installed packages, the same one
