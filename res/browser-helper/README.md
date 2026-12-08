@@ -307,12 +307,19 @@ actions end the binding. `motion.signal` notifies the app when stopping starts.
 Await `motion.stop()` for device output to drain and the final zero to complete
 if the device session is still reachable.
 
+For a live `MediaStream` attached through `video.srcObject`, a 200 ms gap in
+presented frames clears output and resets the motion baseline. Frames from the
+same live source can resume the existing binding. Ending, removing, or changing
+the selected video tracks ends the binding, including when an audio track keeps
+the stream active.
+
 Configure the simulator in the Board inventory with
 `{"devices":[{"id":"motion","hapticSimulator":{"maxIntensity":0.5}}]}`.
 Open device `simulator` with a grant for `haptic.pulse`. Include
 `haptic.status` for readback. Viewer pulses expire on the receiver within
-200 ms. The live test uses Chrome and a same-origin recorded WebM. The media
-element must support video frame callbacks and permit canvas reads.
+200 ms. The browser fixture uses Chrome with a same-origin recorded WebM and
+a controlled live canvas stream. The media element must support video frame
+callbacks and permit canvas reads.
 
 To run the fixture, build with `npm run build:browser-helper` and set
 `CYMONKEY_CHROME_BIN` to a Chrome executable and `EXT_PLUGIN_LIBRARY` to the

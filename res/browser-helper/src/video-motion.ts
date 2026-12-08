@@ -21,8 +21,13 @@ export function createVideoMotionSession(video: HTMLVideoElement, options: {
   if (!context || typeof video.requestVideoFrameCallback !== 'function') throw new Error('Video frame sampling is unavailable');
   const pixels = context;
   const page = video.ownerDocument.defaultView;
+  const source = video.srcObject;
+  const liveStream = source && 'getVideoTracks' in source ? source : undefined;
+  const videoTracks = liveStream?.getVideoTracks().filter(track => track.readyState === 'live') ?? [];
   let running = false;
   let callback = 0;
+  let liveTimer: ReturnType<typeof setInterval> | undefined;
+  let lastLiveFrameAt: number | undefined;
   let previous: Uint8ClampedArray | undefined;
   let lastTime = -Infinity;
   let accumulated = 0;
@@ -36,6 +41,7 @@ export function createVideoMotionSession(video: HTMLVideoElement, options: {
   const silence = () => {
     epoch++;
     previous = undefined;
+    lastLiveFrameAt = undefined;
     lastTime = -Infinity;
     accumulated = 0;
     frames = 0;
@@ -51,11 +57,27 @@ export function createVideoMotionSession(video: HTMLVideoElement, options: {
     finish();
     options.onError(error);
   }
+  function hasSelectedSource() {
+    if (!liveStream) return true;
+    if (video.srcObject !== liveStream || !videoTracks.length) return false;
+    const currentTracks = liveStream.getVideoTracks().filter(track => track.readyState === 'live');
+    return currentTracks.length === videoTracks.length && videoTracks.every(track => currentTracks.includes(track));
+  }
+  function checkVideo(now: number) {
+    if (!running) return false;
+    if (!video.isConnected || !hasSelectedSource()) {
+      finish();
+      return false;
+    }
+    if (lastLiveFrameAt !== undefined && now - lastLiveFrameAt >= videoMotionPulseDurationMs) interrupt();
+    return true;
+  }
   function frame(_now: number, meta: VideoFrameCallbackMetadata) {
-    if (!running) return;
+    const now = performance.now();
+    if (!checkVideo(now)) return;
     callback = video.requestVideoFrameCallback(frame);
-    if (!video.isConnected) { finish(); return; }
     if (video.paused || video.seeking || video.ended) return;
+    if (liveStream) lastLiveFrameAt = now;
     try {
       pixels.drawImage(video,0,0,canvas.width,canvas.height);
       const current = pixels.getImageData(0,0,canvas.width,canvas.height).data;
@@ -87,17 +109,22 @@ export function createVideoMotionSession(video: HTMLVideoElement, options: {
   function start() {
     if (running) return;
     if (!video.isConnected) throw new Error('Select a mounted video');
+    if (!hasSelectedSource()) throw new Error('Select a video with its original live tracks');
     running=true;
     for (const event of clockEvents) video.addEventListener(event,interrupt);
     for (const event of sourceEvents) video.addEventListener(event,finish);
     page?.addEventListener('pagehide',finish);
     removal.observe(video.ownerDocument,{subtree:true,childList:true});
     callback=video.requestVideoFrameCallback(frame);
+    // A live source can stop producing frames without a media event. A script
+    // can also end a track without firing its ended event.
+    if (liveStream) liveTimer = setInterval(() => checkVideo(performance.now()), 50);
   }
   async function stop() {
     if (!running) { await queue; return; }
     running=false;
     video.cancelVideoFrameCallback(callback);
+    clearInterval(liveTimer);
     for (const event of clockEvents) video.removeEventListener(event,interrupt);
     for (const event of sourceEvents) video.removeEventListener(event,finish);
     page?.removeEventListener('pagehide',finish);

@@ -16,6 +16,34 @@ const selectedVideo = 'selected-video';
 const bindingName = '__cymonkeyMotionSignal';
 const article = `<!doctype html><title>Selected video fixture</title>
   <video id="${selectedVideo}" muted preload="auto" src="/cue.webm"></video>`;
+const liveArticle = `<!doctype html><title>Live video fixture</title>
+  <video id="${selectedVideo}" autoplay muted playsinline></video>
+  <canvas width="96" height="64" hidden></canvas>
+  <script>
+    const video = document.querySelector('video');
+    const canvas = document.querySelector('canvas');
+    const context = canvas.getContext('2d');
+    const stream = canvas.captureStream(0);
+    const [track] = stream.getVideoTracks();
+    const audio = new AudioContext();
+    const silentAudio = audio.createMediaStreamDestination();
+    stream.addTrack(silentAudio.stream.getAudioTracks()[0]);
+    let frames = 0;
+    let timer;
+    video.srcObject = stream;
+    const frame = () => {
+      context.fillStyle = frames++ % 2 ? 'white' : 'black';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      track.requestFrame();
+    };
+    const stall = () => { clearInterval(timer); timer = undefined; };
+    globalThis.liveFixture = {
+      resume() { if (!timer) timer = setInterval(frame, 50); },
+      stall,
+      end() { stall(); track.stop(); },
+    };
+    liveFixture.resume();
+  </script>`;
 
 async function eventually(predicate, description, timeout = 6000) {
   const deadline = performance.now() + timeout;
@@ -153,7 +181,8 @@ async function openHaptics(operator) {
     const sent = performance.now();
     const {output} = await operator.request('POST', path + '/actions', action);
     assert.equal(output.simulated, true);
-    trace.push({intensity: output.intensity, mediaTime: sample?.mediaTime, roundTripMs: performance.now() - sent});
+    const received = performance.now();
+    trace.push({intensity: output.intensity, mediaTime: sample?.mediaTime, roundTripMs: received - sent, received});
     return output;
   };
   return {
@@ -182,6 +211,108 @@ async function seekVideo(page, time, rate = 1) {
 
 const playVideo = page => page.evaluate(id => document.getElementById(id).play(), selectedVideo);
 
+async function verifyLiveStream(t, {openTab, start, approve, operator, activeAfter}) {
+  const control = await openTab(12, '/live/control');
+  const selected = await openTab(11, '/live/selected');
+  const board = await openHaptics(operator);
+  const errors = [];
+  const ceiling = 0.25;
+  const stopCalls = [];
+  const attach = async (page, tabId) => {
+    const motion = await start(page, tabId, board, errors, ceiling);
+    stopCalls.push(motion.stop);
+    return motion;
+  };
+  async function silenceAfter(index, started, description) {
+    const cleared = await eventually(() => {
+      const offset = board.trace.slice(index).findIndex(sample => sample.intensity === 0 && sample.mediaTime === undefined);
+      return offset === -1 ? null : {index: index + offset, sample: board.trace[index + offset]};
+    }, `${description} never sent an accepted zero pulse`, 1500);
+    assert.equal(await board.status(), 0, `Board output continued after ${description}`);
+    const attempts = board.attempts.filter(action => action.input.intensity > 0).length;
+    await wait(300); // Observe beyond one receiver pulse lifetime.
+    assert.equal(board.attempts.filter(action => action.input.intensity > 0).length, attempts);
+    assert.equal(board.trace.slice(cleared.index + 1).some(sample => sample.intensity > 0), false);
+    t.diagnostic(`${description} cleared Board output in ${(cleared.sample.received - started).toFixed(1)} ms`);
+  }
+
+  try {
+    approve(11);
+    await assert.rejects(start(control, 12, board, errors), /denied/i);
+    // Leave the selected player paused while the distinct control tab plays live motion.
+    await selected.evaluate(async id => {
+      const video = document.getElementById(id);
+      if (video.paused) return;
+      const paused = new Promise(resolve => video.addEventListener('pause', resolve, {once: true}));
+      video.pause();
+      await paused;
+    }, selectedVideo);
+    const motion = await attach(selected, 11);
+    await control.bringToFront();
+    const controlFrames = await control.evaluate(id => document.getElementById(id).getVideoPlaybackQuality().totalVideoFrames, selectedVideo);
+    const controlStart = board.attempts.length;
+    await control.waitForFunction((id, frames) => document.getElementById(id).getVideoPlaybackQuality().totalVideoFrames >= frames + 6,
+      {polling: 30}, selectedVideo, controlFrames);
+    assert.equal(board.attempts.length, controlStart, 'the live control tab sent a pulse');
+    assert.equal(await board.status(), 0);
+    t.diagnostic('control tab presented six more live frames and sent zero pulse requests');
+
+    await selected.bringToFront();
+    await playVideo(selected);
+    const firstPulse = await activeAfter(0, board.trace);
+    assert(Number.isFinite(firstPulse.mediaTime), 'live pulse is missing its video frame time');
+    await eventually(() => board.trace.some(sample => sample.intensity >= 0.24), 'the alternating live frames did not approach the intensity ceiling');
+
+    const stallIndex = board.trace.length;
+    const stallStart = performance.now();
+    await selected.evaluate(() => globalThis.liveFixture.stall());
+    await silenceAfter(stallIndex, stallStart, 'live-frame stall');
+    assert.deepEqual(await selected.evaluate(id => {
+      const video = document.getElementById(id);
+      return {paused: video.paused, ended: video.ended, active: video.srcObject.active};
+    }, selectedVideo), {paused: false, ended: false, active: true}, 'the stall must keep the live source attached and playing');
+    assert.equal(motion.signal.aborted, false, 'a recoverable stall ended the motion binding');
+    const resumeIndex = board.trace.length;
+    await selected.evaluate(() => globalThis.liveFixture.resume());
+    const resumedPulse = await activeAfter(resumeIndex, board.trace);
+    assert(resumedPulse.mediaTime > firstPulse.mediaTime, 'the resumed pulse did not follow the advancing live video clock');
+
+    const endIndex = board.trace.length;
+    const endStart = performance.now();
+    const ended = await selected.evaluate(id => {
+      const stream = document.getElementById(id).srcObject;
+      globalThis.liveFixture.end();
+      return {active: stream.active, video: stream.getVideoTracks()[0].readyState, audio: stream.getAudioTracks()[0].readyState};
+    }, selectedVideo);
+    assert.deepEqual(ended, {active: true, video: 'ended', audio: 'live'}, 'the video track should end while silent audio keeps the stream active');
+    await eventually(() => motion.signal.aborted, 'ending the live stream did not terminate motion');
+    await motion.stop();
+    await silenceAfter(endIndex, endStart, 'live-track end');
+
+    const next = await openTab(13, '/live/detach');
+    approve(13);
+    await next.bringToFront();
+    const nextIndex = board.trace.length;
+    const detached = await attach(next, 13);
+    await activeAfter(nextIndex, board.trace);
+    const detachIndex = board.trace.length;
+    const detachStart = performance.now();
+    await next.close();
+    await eventually(() => detached.signal.aborted, 'detaching the live tab did not terminate motion');
+    await detached.stop();
+    await silenceAfter(detachIndex, detachStart, 'live-tab detach');
+
+    assert(board.trace.every(sample => sample.intensity >= 0 && sample.intensity <= ceiling));
+    assert(board.attempts.every(action => action.input.intensity <= ceiling && action.input.durationMs <= 200));
+    assert.deepEqual(errors, []);
+    t.diagnostic(`maximum accepted live intensity ${Math.max(...board.trace.map(sample => sample.intensity))}`);
+  } finally {
+    await Promise.allSettled(stopCalls.map(stop => stop()));
+    await board.close();
+    await Promise.allSettled([selected.close(), control.close()]);
+  }
+}
+
 test('an explicitly selected Chrome tab drives the authenticated Board simulator through the viewer', {timeout: 120000}, async t => {
   const temp = await mkdtemp(join(tmpdir(), 'cymy-viewer-motion-'));
   let browser, operator, server;
@@ -199,7 +330,8 @@ test('an explicitly selected Chrome tab drives the authenticated Board simulator
       } else if (request.url === '/cue.webm') {
         response.writeHead(200, {'Content-Type': 'video/webm'}).end(bytes);
       } else {
-        response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(article);
+        response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'})
+          .end(request.url.startsWith('/live/') ? liveArticle : article);
       }
     });
     server.listen(0, '127.0.0.1');
@@ -212,6 +344,7 @@ test('an explicitly selected Chrome tab drives the authenticated Board simulator
     browser = await puppeteer.launch({
       executablePath: process.env.CYMONKEY_CHROME_BIN, headless: true, userDataDir: join(temp, 'chrome'),
     });
+    t.diagnostic(await browser.version());
     const pages = new Map();
     async function openTab(id, path) {
       const page = await browser.newPage();
@@ -239,9 +372,9 @@ test('an explicitly selected Chrome tab drives the authenticated Board simulator
         attach: (target, options) => attachSampler(pages.get(target.tabId), target, options),
       },
     });
-    const start = (page, tabId, session = board, reported = errors) => router.videoMotion.start(
+    const start = (page, tabId, session = board, reported = errors, maxIntensity = 0.5) => router.videoMotion.start(
       {tabId, url: page.url(), videoId: selectedVideo},
-      {maxIntensity: 0.5, device: session.device, onError: error => reported.push(String(error))},
+      {maxIntensity, device: session.device, onError: error => reported.push(String(error))},
     );
     const activeAfter = (index, trace = board.trace) => eventually(
       () => trace.slice(index).find(sample => sample.intensity > 0.15), 'Board never received the motion cue',
@@ -330,6 +463,9 @@ test('an explicitly selected Chrome tab drives the authenticated Board simulator
     assert.equal(closingBoard.attempts.filter(action => action.input.intensity > 0).length, attemptsAtLoss);
     await operator.request('POST', closingBoard.path + '/actions', {capability: 'haptic.status'}, {expected: 404});
     t.diagnostic('video replacement, tab close, and Board session loss terminated output');
+    await t.test('live stream stall, end, and detach clear output while the control tab sends no pulses', t => verifyLiveStream(t, {
+      openTab, start, approve: tabId => { approvedTab = tabId; }, operator, activeAfter,
+    }));
   } finally {
     try {
       await browser?.close();
