@@ -18,16 +18,20 @@ import (
 type Config struct {
 	Devices []Device `json:"devices"`
 }
+type HapticSimulator struct {
+	MaxIntensity float64 `json:"maxIntensity"`
+}
 type Device struct {
-	Pointer     *Pointer     `json:"pointer,omitempty"`
-	NativeAudio *NativeAudio `json:"nativeAudio,omitempty"`
-	ID          string       `json:"id"`
-	Name        string       `json:"name,omitempty"`
-	Desktop     *Desktop     `json:"desktop,omitempty"`
-	Audio       *Audio       `json:"audio,omitempty"`
-	Storage     *Storage     `json:"storage,omitempty"`
-	Endpoint    *Endpoint    `json:"endpoint,omitempty"`
-	WebRTC      *WebRTC      `json:"webrtc,omitempty"`
+	HapticSimulator *HapticSimulator `json:"hapticSimulator,omitempty"`
+	Pointer         *Pointer         `json:"pointer,omitempty"`
+	NativeAudio     *NativeAudio     `json:"nativeAudio,omitempty"`
+	ID              string           `json:"id"`
+	Name            string           `json:"name,omitempty"`
+	Desktop         *Desktop         `json:"desktop,omitempty"`
+	Audio           *Audio           `json:"audio,omitempty"`
+	Storage         *Storage         `json:"storage,omitempty"`
+	Endpoint        *Endpoint        `json:"endpoint,omitempty"`
+	WebRTC          *WebRTC          `json:"webrtc,omitempty"`
 }
 type Pointer struct {
 	Helper string `json:"helper"`
@@ -120,7 +124,7 @@ func (c Config) Providers() ([]devicekit.Provider, error) {
 		}
 		seen[d.ID] = true
 		n := 0
-		for _, present := range []bool{d.Desktop != nil, d.Audio != nil, d.NativeAudio != nil, d.Pointer != nil, d.Storage != nil, d.Endpoint != nil, d.WebRTC != nil} {
+		for _, present := range []bool{d.HapticSimulator != nil, d.Desktop != nil, d.Audio != nil, d.NativeAudio != nil, d.Pointer != nil, d.Storage != nil, d.Endpoint != nil, d.WebRTC != nil} {
 			if present {
 				n++
 			}
@@ -131,6 +135,8 @@ func (c Config) Providers() ([]devicekit.Provider, error) {
 		var p devicekit.Provider
 		var err error
 		switch {
+		case d.HapticSimulator != nil:
+			p, err = devices.HapticSimulator(d.ID, d.Name, d.HapticSimulator.MaxIntensity)
 		case d.Desktop != nil:
 			o := d.Desktop
 			p, err = devices.Desktop(devices.DesktopOptions{ID: d.ID, Name: d.Name, Scope: o.Scope, Environment: o.Environment, Capture: o.Capture, Input: o.Input, Video: o.Video, Recording: o.Recording, Permissions: o.Permissions, RecordingDirectory: o.RecordingDirectory, MaxRecordingDuration: time.Duration(o.RecordingSeconds) * time.Second})

@@ -42,3 +42,7 @@ export {DeviceViewer} from './device-viewer.js';
 export type {DeviceViewerOptions, DeviceViewerConnectOptions, DeviceViewerSignal, DeviceViewerDiagnostics, DeviceViewerRoute, DeviceViewerMedia, PointerButton} from './device-viewer.js';
 export {createFirefoxReaderView, createAgentDesktopReaderView} from './reader-view.js';
 export type {ReaderViewDriver, ReaderViewState} from './reader-view.js';
+export {createDarkReaderDriver, toggleDarkReaderPopup} from './dark-mode.js';
+export type {DarkModeDriver, DarkModeState} from './dark-mode.js';
+export {createVideoMotionSession} from './video-motion.js';
+export type {MotionOutput, MotionSample} from './video-motion.js';

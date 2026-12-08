@@ -147,6 +147,52 @@ headed mode. Firefox uses its native reader control. Browser permission,
 extension installation, and session restoration remain host/profile settings.
 See the [provider selection guide](../../docs/cymy-extension-cli.md#connect-a-viewer-or-sdk-directly).
 
+## Per-site dark mode
+
+Install Dark Reader through the browser’s ext ctx adapter. Supply
+`darkMode: createDarkReaderDriver({observe, toggleSite})` to the engine router.
+The viewer route accepts `darkMode.get` and `darkMode.set` with the same tab
+target and boolean `enabled` input as Reader View. In the default dynamic
+theme, the page’s `data-darkreader-mode` attribute indicates the rendered state.
+The host supplies the active tab URL and extension availability in
+`observe(tabId)`. Its `toggleSite(tabId, expectedOrigin)` checks the selected
+tab and invokes Dark Reader’s per-site control through its popup or assigned
+browser shortcut. A host with access to the extension popup can call
+`toggleDarkReaderPopup(document, expectedOrigin, installedPopupURL)` there.
+The driver verifies the observed result after each change.
+
+## Recorded video motion
+
+Bind one selected HTML video to an open Board device session in a trusted
+viewer host. The source must permit local canvas reads. Frames stay local.
+The host can retain the timestamped samples as a timeline.
+
+```js
+const sync = createVideoMotionSession(video, {
+  maxIntensity: 0.5,
+  invoke: action => deviceSession.invoke(action),
+  onSample: sample => timeline.push(sample),
+  onError: error => showPlaybackError(error),
+});
+startButton.onclick = () => sync.start();
+stopButton.onclick = () => sync.stop();
+```
+
+Here `deviceSession.invoke` is the host’s authenticated Board transport.
+Forward each action as the JSON body of the session’s `POST /actions` endpoint.
+Keep credentials in the host. The signal measures aggregate frame changes
+and includes edits and camera movement. `setIntensity(value)` adjusts the
+scale up to the original limit. Pause and seek clear output. Unmount,
+page exit, video end, and source replacement stop the session.
+
+Configure the simulator in the Board inventory with
+`{"devices":[{"id":"motion","hapticSimulator":{"maxIntensity":0.5}}]}`.
+Open device `simulator` with grants for `haptic.pulse` and `haptic.status`.
+Pulses carry intensity and a duration of 1–250 ms and expire on the receiver.
+To run the recorded-video acceptance test, build the browser helper, set
+`CYMONKEY_CHROME_BIN` to a Chrome executable, and run
+`node --test tests/video-motion-live-test.mjs` with Go and ffmpeg installed.
+
 ## Device viewer
 
 `DeviceViewer` and the minimal browser UI in `viewer/` attach a macOS,

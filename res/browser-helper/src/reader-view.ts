@@ -6,32 +6,6 @@ export type ReaderViewDriver = {
   set(tabId: number, enabled: boolean): Promise<ReaderViewState>;
 };
 
-export function createReaderViewHandler(driver?: ReaderViewDriver) {
-  const pending = new Map<number, Promise<unknown>>();
-  return async (tabId: number, value: unknown) => {
-    const request = value as {method?: string; params?: {name?: string; input?: {enabled?: unknown}}} | null;
-    if (request?.method === 'capabilities') return driver ? ['reader.get', 'reader.set'] : [];
-    if (!driver) throw new Error('Reader View driver is unavailable');
-    if (request?.method !== 'act') throw new Error('unsupported viewer request');
-    const params = request.params;
-    const run = () => {
-      if (params?.name === 'reader.get') return driver.get(tabId);
-      if (params?.name !== 'reader.set') throw new Error('unsupported viewer action');
-      const enabled = params.input?.enabled;
-      if (typeof enabled !== 'boolean') throw new Error('reader.set requires a boolean enabled value');
-      return driver.set(tabId, enabled);
-    };
-    // Two concurrent setters must not toggle the same tab twice.
-    const result = (pending.get(tabId) ?? Promise.resolve()).then(run, run);
-    pending.set(tabId, result);
-    try {
-      return await result;
-    } finally {
-      if (pending.get(tabId) === result) pending.delete(tabId);
-    }
-  };
-}
-
 export function createFirefoxReaderView(tabs: {
   get(id: number): Promise<{isArticle?: boolean; isInReaderMode?: boolean}>;
   toggleReaderMode(id: number): Promise<void>;

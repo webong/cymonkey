@@ -1,10 +1,13 @@
 import type {createTabRouter} from './tabs.js';
 
-import {createReaderViewHandler, type ReaderViewDriver} from './reader-view.js';
+import {createViewerHandler} from './viewer-actions.js';
+import type {DarkModeDriver} from './dark-mode.js';
+import type {ReaderViewDriver} from './reader-view.js';
 
 export type EngineDelivery = 'page-runtime' | 'augmentation-package' | 'sandbox' | 'viewer';
 export type EngineRouterDependencies = {
   readerView?: ReaderViewDriver;
+  darkMode?: DarkModeDriver;
   tabs: ReturnType<typeof createTabRouter>;
   executeMainWorld: (tabId: number, request: unknown) => Promise<unknown>;
   onComplete?: (event: {tabId: number; augmentationId?: string; sandboxId?: string; delivery: EngineDelivery}) => void | Promise<void>;
@@ -17,7 +20,7 @@ export function createEngineRouter(dependencies: EngineRouterDependencies) {
   if (!dependencies?.tabs?.resolve || !dependencies.tabs.send || typeof dependencies.executeMainWorld !== 'function') {
     throw new Error('engine router dependencies are incomplete');
   }
-  const viewer = createReaderViewHandler(dependencies.readerView);
+  const viewer = createViewerHandler({reader: dependencies.readerView, darkMode: dependencies.darkMode});
   return {
     async call(input: {request: unknown; target?: {tabId?: number}; augmentationId?: string; delivery?: EngineDelivery; sandboxId?: string}) {
       const delivery = input?.delivery ?? 'page-runtime';

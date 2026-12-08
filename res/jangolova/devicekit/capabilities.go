@@ -3,6 +3,8 @@ package devicekit
 // Standard device operations. Providers advertise only operations their selected
 // target implements; the host chooses the subset granted to each session.
 const (
+	HapticPulse     Capability = "haptic.pulse"
+	HapticStatus    Capability = "haptic.status"
 	PointerMove     Capability = "pointer.move"
 	PointerClick    Capability = "pointer.click"
 	PointerScroll   Capability = "pointer.scroll"
