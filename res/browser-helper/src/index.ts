@@ -48,3 +48,4 @@ export {createDarkReaderDriver, toggleDarkReaderPopup} from './dark-mode.js';
 export type {DarkModeDriver, DarkModeState} from './dark-mode.js';
 export {createVideoMotionSession} from './video-motion.js';
 export type {MotionOutput, MotionSample} from './video-motion.js';
+export type {ViewerVideoSelection, ViewerVideoMotionBinding, ViewerVideoMotionOptions, ViewerVideoMotionStart} from './viewer-video-motion.js';

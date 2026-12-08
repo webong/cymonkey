@@ -2,6 +2,7 @@ import type {createTabRouter} from './tabs.js';
 
 import {createBrowserFeatureActions, type BrowserFeatureOptions} from './browser-features.js';
 import {createViewerHandler} from './viewer-actions.js';
+import {createViewerVideoMotion, type ViewerVideoMotionOptions} from './viewer-video-motion.js';
 import type {DarkModeDriver} from './dark-mode.js';
 import type {ReaderViewDriver} from './reader-view.js';
 
@@ -10,6 +11,7 @@ export type EngineRouterDependencies = {
   readerView?: ReaderViewDriver;
   darkMode?: DarkModeDriver;
   browserFeatures?: BrowserFeatureOptions;
+  videoMotion?: ViewerVideoMotionOptions;
   tabs: ReturnType<typeof createTabRouter>;
   executeMainWorld: (tabId: number, request: unknown) => Promise<unknown>;
   onComplete?: (event: {tabId: number; augmentationId?: string; sandboxId?: string; delivery: EngineDelivery}) => void | Promise<void>;
@@ -27,6 +29,9 @@ export function createEngineRouter(dependencies: EngineRouterDependencies) {
   return {
     browserFeatures: dependencies.browserFeatures && createBrowserFeatureActions(
       dependencies.browserFeatures, drivers, target => dependencies.tabs.resolve(target), viewer.runInTab,
+    ),
+    videoMotion: dependencies.videoMotion && createViewerVideoMotion(
+      dependencies.videoMotion, target => dependencies.tabs.resolve(target), viewer.runInTab,
     ),
     async call(input: {request: unknown; target?: {tabId?: number}; augmentationId?: string; delivery?: EngineDelivery; sandboxId?: string}) {
       const delivery = input?.delivery ?? 'page-runtime';

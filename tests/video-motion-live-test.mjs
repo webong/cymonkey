@@ -1,72 +1,345 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {execFileSync,spawn} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {createInterface} from 'node:readline';
-import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {readFile, mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import puppeteer from 'puppeteer-core';
+import {setTimeout as wait} from 'node:timers/promises';
+import puppeteer, {CDPSessionEvent, TargetCloseError} from 'puppeteer-core';
+import {createEngineRouter, createTabRouter} from '../res/browser-helper/dist/index.js';
+import {startMotionOperator} from './video-motion-operator.mjs';
 
-test('recorded video drives a granted Board simulator session', {timeout:60000}, async () => {
-  const tmp=await mkdtemp(join(tmpdir(),'cymy-motion-'));
-  let browser, board, server;
+const selectedVideo = 'selected-video';
+const bindingName = '__cymonkeyMotionSignal';
+const article = `<!doctype html><title>Selected video fixture</title>
+  <video id="${selectedVideo}" muted preload="auto" src="/cue.webm"></video>`;
+
+async function eventually(predicate, description, timeout = 6000) {
+  const deadline = performance.now() + timeout;
+  do {
+    const value = await predicate();
+    if (value) return value;
+    await wait(20);
+  } while (performance.now() < deadline);
+  assert.fail(description);
+}
+
+async function attachSampler(page, target, options) {
+  const client = await page.createCDPSession();
+  const worldName = 'cymonkey-video-motion-' + randomUUID();
+  const {frameTree} = await client.send('Page.getFrameTree');
+  const {executionContextId} = await client.send('Page.createIsolatedWorld', {
+    frameId: frameTree.frame.id, worldName,
+  });
+  let detached = false;
+
+  function onDetach() {
+    if (detached) return;
+    detached = true;
+    options.onStop();
+  }
+  function onContextDestroyed(event) {
+    if (event.executionContextId === executionContextId) onDetach();
+  }
+  function transportClosed(error) {
+    return detached || client.detached || page.isClosed() || error instanceof TargetCloseError;
+  }
+  async function evaluate(expression) {
+    const response = await client.send('Runtime.evaluate', {
+      contextId: executionContextId, expression, awaitPromise: true, returnByValue: true,
+    });
+    if (response.exceptionDetails) {
+      throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
+    }
+    return response.result.value;
+  }
+  async function onBinding(event) {
+    if (detached || event.name !== bindingName || event.executionContextId !== executionContextId) return;
+    const message = JSON.parse(event.payload);
+    if (message.kind === 'error') { options.onError(new Error(message.message)); return; }
+    if (message.kind === 'stop') { options.onStop(); return; }
+    let failure;
+    try {
+      await options.invoke(message.action, message.sample);
+    } catch (error) {
+      failure = String(error);
+    }
+    if (!detached) {
+      await evaluate(`globalThis.completePulse(${JSON.stringify(message.id)}, ${JSON.stringify(failure ?? null)})`)
+        .catch(error => { if (!transportClosed(error)) options.onError(error); });
+    }
+  }
+  function onBindingCalled(event) {
+    void onBinding(event).catch(options.onError);
+  }
+
+  page.once('close', onDetach);
+  client.on(CDPSessionEvent.Disconnected, onDetach);
+  client.on('Runtime.executionContextDestroyed', onContextDestroyed);
+  client.on('Runtime.executionContextsCleared', onDetach);
+  client.on('Runtime.bindingCalled', onBindingCalled);
+  async function stop() {
+    try {
+      if (!detached) await evaluate('globalThis.motionSampler?.stop()');
+    } catch (error) {
+      if (!transportClosed(error)) throw error;
+    } finally {
+      detached = true;
+      page.off('close', onDetach);
+      client.off(CDPSessionEvent.Disconnected, onDetach);
+      client.off('Runtime.executionContextDestroyed', onContextDestroyed);
+      client.off('Runtime.executionContextsCleared', onDetach);
+      client.off('Runtime.bindingCalled', onBindingCalled);
+      await client.detach().catch(() => {});
+    }
+  }
+
   try {
-    const clip=join(tmp,'cue.webm');
-    // Two seconds still, two alternating frames, then two seconds still.
-    execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i',
+    await client.send('Runtime.enable');
+    await client.send('Runtime.addBinding', {name: bindingName, executionContextName: worldName});
+    await evaluate(`(async () => {
+      const {createVideoMotionSession} = await import(${JSON.stringify(new URL('/motion.js', target.url).href)});
+      if (location.href !== ${JSON.stringify(target.url)}) throw new Error('Selected document changed');
+      const video = document.getElementById(${JSON.stringify(target.videoId)});
+      if (!(video instanceof HTMLVideoElement)) throw new Error('Selected video is missing');
+      const pulseReplies = new Map();
+      let sequence = 0;
+      const send = message => globalThis[${JSON.stringify(bindingName)}](JSON.stringify(message));
+      globalThis.completePulse = (id, failure) => {
+        const pending = pulseReplies.get(id);
+        if (!pending) return;
+        pulseReplies.delete(id);
+        if (failure) pending.reject(new Error(failure));
+        else pending.resolve();
+      };
+      globalThis.motionSampler = createVideoMotionSession(video, {
+        maxIntensity: ${JSON.stringify(options.maxIntensity)},
+        invoke(action, sample) {
+          const id = ++sequence;
+          const result = new Promise((resolve, reject) => pulseReplies.set(id, {resolve, reject}));
+          send({kind: 'pulse', id, action, sample});
+          return result;
+        },
+        onError: error => send({kind: 'error', message: String(error)}),
+        onStop: () => send({kind: 'stop'}),
+      });
+    })()`);
+    assert.equal(await page.evaluate(name => typeof globalThis[name], bindingName), 'undefined');
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+
+  return {
+    start: () => evaluate('globalThis.motionSampler.start()'),
+    stop,
+    setIntensity: value => evaluate(`globalThis.motionSampler.setIntensity(${JSON.stringify(value)})`),
+  };
+}
+
+async function openHaptics(operator) {
+  const session = await operator.request('POST', '/v1/device-sessions', {
+    open: {adapterId: 'motion', deviceId: 'simulator', grant: {capabilities: ['haptic.pulse', 'haptic.status']}},
+    ttlSeconds: 120,
+  }, {expected: 201});
+  const path = '/v1/device-sessions/' + encodeURIComponent(session.sessionId);
+  const trace = [];
+  const attempts = [];
+  const invoke = async (action, sample) => {
+    attempts.push(action);
+    const sent = performance.now();
+    const {output} = await operator.request('POST', path + '/actions', action);
+    assert.equal(output.simulated, true);
+    trace.push({intensity: output.intensity, mediaTime: sample?.mediaTime, roundTripMs: performance.now() - sent});
+    return output;
+  };
+  return {
+    trace, attempts, device: {invoke}, path,
+    async status() {
+      const result = await operator.request('POST', path + '/actions', {capability: 'haptic.status'});
+      assert.equal(result.output.simulated, true);
+      return result.output.intensity;
+    },
+    close: () => operator.request('DELETE', path, undefined, {expected: 204}),
+  };
+}
+
+async function seekVideo(page, time, rate = 1) {
+  await page.evaluate(async (id, time, rate) => {
+    const video = document.getElementById(id);
+    video.pause();
+    if (Math.abs(video.currentTime - time) > 0.01) {
+      const seeked = new Promise(resolve => video.addEventListener('seeked', resolve, {once: true}));
+      video.currentTime = time;
+      await seeked;
+    }
+    video.playbackRate = rate;
+  }, selectedVideo, time, rate);
+}
+
+const playVideo = page => page.evaluate(id => document.getElementById(id).play(), selectedVideo);
+
+test('an explicitly selected Chrome tab drives the authenticated Board simulator through the viewer', {timeout: 120000}, async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'cymy-viewer-motion-'));
+  let browser, operator, server;
+  try {
+    assert.ok(process.env.CYMONKEY_CHROME_BIN, 'set CYMONKEY_CHROME_BIN');
+    const clip = join(temp, 'cue.webm');
+    // Two seconds still, two seconds of alternating frames, then two seconds still.
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i',
       "nullsrc=s=96x64:r=10:d=6,geq=lum='if(between(N,20,39),235*mod(N,2),16)':cb=128:cr=128",
-      '-c:v','libvpx','-deadline','realtime',clip]);
-    const source=await readFile('res/browser-helper/dist/video-motion.js');
-    const bytes=await readFile(clip);
-    server=createServer((req,res)=>{
-      if(req.url==='/motion.js'){res.setHeader('Content-Type','application/javascript');res.end(source);}
-      else if(req.url==='/cue.webm'){res.setHeader('Content-Type','video/webm');res.end(bytes);}
-      else{res.setHeader('Content-Type','text/html');res.end('<video muted preload="auto" src="/cue.webm"></video>');}
+      '-c:v', 'libvpx', '-deadline', 'realtime', clip]);
+    const [source, bytes] = await Promise.all([readFile('res/browser-helper/dist/video-motion.js'), readFile(clip)]);
+    server = createServer((request, response) => {
+      if (request.url === '/motion.js') {
+        response.writeHead(200, {'Content-Type': 'application/javascript'}).end(source);
+      } else if (request.url === '/cue.webm') {
+        response.writeHead(200, {'Content-Type': 'video/webm'}).end(bytes);
+      } else {
+        response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(article);
+      }
     });
-    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-    execFileSync('go',['build','-o',join(tmp,'board'),'./tests/haptic-simulator']);
-    board=spawn(join(tmp,'board'),[],{stdio:['pipe','pipe','inherit']});
-    const lines=createInterface({input:board.stdout})[Symbol.asyncIterator]();
-    const invoke=async action=>{
-      board.stdin.write(JSON.stringify(action)+'\n');
-      const {value,done}=await lines.next();
-      assert.equal(done,false);
-      return JSON.parse(value);
-    };
-    browser=await puppeteer.launch({executablePath:process.env.CYMONKEY_CHROME_BIN,headless:true});
-    const page=await browser.newPage();
-    await page.exposeFunction('boardPulse',invoke);
-    await page.goto('http://127.0.0.1:'+server.address().port);
-    await page.evaluate(async()=>{
-      const {createVideoMotionSession}=await import('/motion.js');
-      const v=document.querySelector('video');window.trace=[];window.failures=[];
-      window.session=createVideoMotionSession(v,{maxIntensity:.5,onSample:s=>window.sample=s,
-        onError:e=>window.failures.push(String(e)),invoke:async a=>{
-          const sent=performance.now(),r=await window.boardPulse(a);
-          window.trace.push({level:r.intensity,sent,ack:performance.now(),t:v.currentTime,cue:window.sample?.mediaTime});
-        }});
-      window.session.start();await v.play();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin = 'http://127.0.0.1:' + server.address().port;
+
+    operator = await startMotionOperator(temp);
+    await operator.request('GET', '/v1/devices', undefined, {authenticate: false, expected: 401});
+    const board = await openHaptics(operator);
+    browser = await puppeteer.launch({
+      executablePath: process.env.CYMONKEY_CHROME_BIN, headless: true, userDataDir: join(temp, 'chrome'),
     });
-    await page.waitForFunction(()=>window.trace.some(e=>e.level>.2),{timeout:9000});
-    await page.evaluate(()=>document.querySelector('video').pause());
-    await page.waitForFunction(()=>window.trace.at(-1)?.level===0);
-    assert.equal((await invoke({capability:'haptic.status'})).intensity,0);
-    const before=await page.evaluate(()=>window.trace.length);
-    await page.evaluate(async()=>{
-      const v=document.querySelector('video');const seeked=new Promise(r=>v.addEventListener('seeked',r,{once:true}));
-      v.currentTime=1;await seeked;v.playbackRate=1.5;await window.session.setIntensity(.25);await v.play();
+    const pages = new Map();
+    async function openTab(id, path) {
+      const page = await browser.newPage();
+      await page.goto(origin + path);
+      await page.waitForFunction(id => document.getElementById(id)?.readyState >= 2, {}, selectedVideo);
+      pages.set(id, page);
+      return page;
+    }
+    const control = await openTab(2, '/control');
+    const selected = await openTab(1, '/selected');
+    const tabs = createTabRouter({tabs: {
+      get: async id => {
+        const page = pages.get(id);
+        return page && !page.isClosed() ? {id, url: page.url()} : {};
+      },
+      query: assert.fail,
+      sendMessage: assert.fail,
+    }});
+    let approvedTab = 1;
+    const errors = [];
+    const router = createEngineRouter({
+      tabs, executeMainWorld: assert.fail,
+      videoMotion: {
+        authorize: target => target.tabId === approvedTab && target.videoId === selectedVideo,
+        attach: (target, options) => attachSampler(pages.get(target.tabId), target, options),
+      },
     });
-    await page.waitForFunction(n=>window.trace.slice(n).some(e=>e.level>.15),{timeout:6000},before);
-    await page.evaluate(()=>window.session.stop());
-    const {trace,failures}=await page.evaluate(()=>({trace:window.trace,failures:window.failures}));
-    assert.deepEqual(failures,[]);assert.equal(trace.at(-1).level,0);
-    const active=trace.filter(e=>e.level>.1),later=trace.slice(before);
-    assert(active.every(e=>e.level<=.5 && e.cue>=2 && e.cue<=4.1));
-    assert(later.every(e=>e.level<=.25));assert(later.some(e=>e.t<1.9 && e.level===0));
-    assert.equal((await invoke({capability:'haptic.status'})).intensity,0);
-    console.log('First motion at %s s. Maximum simulator round trip %s ms.',active[0].cue.toFixed(3),Math.max(...active.map(e=>e.ack-e.sent)).toFixed(1));
+    const start = (page, tabId, session = board, reported = errors) => router.videoMotion.start(
+      {tabId, url: page.url(), videoId: selectedVideo},
+      {maxIntensity: 0.5, device: session.device, onError: error => reported.push(String(error))},
+    );
+    const activeAfter = (index, trace = board.trace) => eventually(
+      () => trace.slice(index).find(sample => sample.intensity > 0.15), 'Board never received the motion cue',
+    );
+    const isSilent = async (session = board) => assert.equal(await session.status(), 0);
+
+    await assert.rejects(start(control, 2), /denied/i);
+    const motion = await start(selected, 1);
+    await control.bringToFront();
+    await seekVideo(control, 2);
+    await playVideo(control);
+    await control.waitForFunction(id => document.getElementById(id).currentTime >= 2.3, {polling: 50, timeout: 6000}, selectedVideo);
+    assert.equal(board.trace.some(sample => sample.intensity > 0), false);
+    await isSilent();
+
+    await selected.bringToFront();
+    await playVideo(selected);
+    const firstCue = await activeAfter(0);
+    // Allow a bounded presentation/canvas skew for this ten-frame-per-second fixture.
+    assert(firstCue.mediaTime >= 1.8 && firstCue.mediaTime <= 2.4, `first cue at ${firstCue.mediaTime}s`);
+    const pauseIndex = board.trace.length;
+    await selected.evaluate(id => document.getElementById(id).pause(), selectedVideo);
+    await eventually(() => board.trace.slice(pauseIndex).some(sample => sample.intensity === 0), 'pause did not send zero');
+    await isSilent();
+
+    await seekVideo(selected, 1, 1.5);
+    await motion.setIntensity(0.25);
+    const rewindIndex = board.trace.length;
+    await playVideo(selected);
+    const replayCue = await activeAfter(rewindIndex);
+    assert(replayCue.mediaTime >= 1.8 && replayCue.mediaTime <= 2.4, `replayed cue at ${replayCue.mediaTime}s`);
+    assert(board.trace.slice(rewindIndex).every(sample => sample.intensity <= 0.25));
+    await motion.stop();
+    await isSilent();
+    assert(board.trace.every(sample => sample.intensity <= 0.5));
+    assert(board.trace.filter(sample => sample.intensity > 0).every(sample =>
+      sample.mediaTime >= 1.8 && sample.mediaTime <= 4.2));
+    t.diagnostic(`first cue ${firstCue.mediaTime.toFixed(3)}s and rewind cue ${replayCue.mediaTime.toFixed(3)}s at 1.5×`);
+    t.diagnostic(`maximum measured positive-pulse Board round trip ${Math.max(...board.trace.filter(sample => sample.intensity > 0)
+      .map(sample => sample.roundTripMs)).toFixed(1)}ms`);
+
+    await seekVideo(selected, 2, 1.5);
+    const replacementIndex = board.trace.length;
+    const replacement = await start(selected, 1);
+    await playVideo(selected);
+    await activeAfter(replacementIndex);
+    await selected.evaluate(id => {
+      const video = document.getElementById(id);
+      video.replaceWith(video.cloneNode());
+    }, selectedVideo);
+    await eventually(() => replacement.signal.aborted, 'replacing the selected video did not terminate its motion');
+    await replacement.stop();
+    const replacementEnd = board.trace.length;
+    await selected.waitForFunction(id => document.getElementById(id).readyState >= 2, {}, selectedVideo);
+    await seekVideo(selected, 2);
+    await playVideo(selected);
+    await selected.waitForFunction(id => document.getElementById(id).currentTime >= 2.3, {}, selectedVideo);
+    assert.equal(board.trace.slice(replacementEnd).some(sample => sample.intensity > 0), false);
+    await isSilent();
+
+    await seekVideo(selected, 2, 1.5);
+    const detachIndex = board.trace.length;
+    const detach = await start(selected, 1);
+    await playVideo(selected);
+    await activeAfter(detachIndex);
+    await selected.close();
+    await eventually(() => detach.signal.aborted, 'closing the selected tab did not terminate motion');
+    await detach.stop();
+    await isSilent();
+    await board.close();
+    assert.deepEqual(errors, []);
+
+    approvedTab = 3;
+    const reconnect = await openTab(3, '/another-selection');
+    await seekVideo(reconnect, 2, 1.5);
+    const closingBoard = await openHaptics(operator);
+    const lossErrors = [];
+    const loss = await start(reconnect, 3, closingBoard, lossErrors);
+    await playVideo(reconnect);
+    await activeAfter(0, closingBoard.trace);
+    await closingBoard.close();
+    await eventually(() => loss.signal.aborted, 'Board session loss did not terminate motion');
+    await eventually(() => lossErrors.some(error => error.includes('unknown_session')), 'Board loss was not reported');
+    const attemptsAtLoss = closingBoard.attempts.filter(action => action.input.intensity > 0).length;
+    await reconnect.waitForFunction(id => document.getElementById(id).currentTime >= 2.8, {}, selectedVideo);
+    assert.equal(closingBoard.attempts.filter(action => action.input.intensity > 0).length, attemptsAtLoss);
+    await operator.request('POST', closingBoard.path + '/actions', {capability: 'haptic.status'}, {expected: 404});
+    t.diagnostic('video replacement, tab close, and Board session loss terminated output');
   } finally {
-    try {await browser?.close();} finally {board?.stdin.end();server?.close();await rm(tmp,{recursive:true,force:true});}
+    try {
+      await browser?.close();
+    } finally {
+      try {
+        await operator?.close();
+      } finally {
+        if (server?.listening) await new Promise(resolve => server.close(resolve));
+        await rm(temp, {recursive: true, force: true});
+      }
+    }
   }
 });

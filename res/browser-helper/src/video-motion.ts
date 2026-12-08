@@ -2,13 +2,16 @@
 export type MotionSample = {mediaTime: number; movement: number};
 export type MotionOutput = (action: {
   capability: 'haptic.pulse'; input: {intensity: number; durationMs: number};
-}) => Promise<unknown>;
+}, sample?: Readonly<MotionSample>) => Promise<unknown>;
+
+export const videoMotionPulseDurationMs = 200;
 
 export function createVideoMotionSession(video: HTMLVideoElement, options: {
   maxIntensity: number;
   invoke: MotionOutput;
   onSample?: (sample: MotionSample) => void;
   onError: (error: unknown) => void;
+  onStop?: () => void;
 }) {
   if (!(options.maxIntensity >= 0 && options.maxIntensity <= 1) || !Number.isFinite(options.maxIntensity)) throw new Error('Invalid intensity limit');
   const canvas = video.ownerDocument.createElement('canvas');
@@ -28,7 +31,8 @@ export function createVideoMotionSession(video: HTMLVideoElement, options: {
   let epoch = 0;
   let busy = false;
   let queue: Promise<unknown> = Promise.resolve();
-  const pulse = (intensity: number) => options.invoke({capability:'haptic.pulse',input:{intensity,durationMs:200}});
+  const pulse = (intensity: number, sample?: MotionSample) =>
+    options.invoke({capability: 'haptic.pulse', input: {intensity, durationMs: videoMotionPulseDurationMs}}, sample);
   const silence = () => {
     epoch++;
     previous = undefined;
@@ -69,12 +73,13 @@ export function createVideoMotionSession(video: HTMLVideoElement, options: {
       accumulated = 0;
       frames = 0;
       lastTime = meta.mediaTime;
-      options.onSample?.({mediaTime: meta.mediaTime, movement});
+      const sample = {mediaTime: meta.mediaTime, movement};
+      options.onSample?.({...sample});
       // Drop samples under backpressure. Never play an accumulated cue late.
       if (busy || !running) return;
       busy = true;
       const generation = epoch;
-      queue = queue.then(() => generation === epoch ? pulse(movement * limit) : undefined).finally(() => {busy=false;});
+      queue = queue.then(() => generation === epoch ? pulse(movement * limit, sample) : undefined).finally(() => {busy=false;});
       void queue.catch(fail);
     } catch (error) { fail(error); }
   }
@@ -97,7 +102,11 @@ export function createVideoMotionSession(video: HTMLVideoElement, options: {
     for (const event of sourceEvents) video.removeEventListener(event,finish);
     page?.removeEventListener('pagehide',finish);
     removal.disconnect();
-    await silence();
+    try {
+      await silence();
+    } finally {
+      options.onStop?.();
+    }
   }
   return {start, stop, async setIntensity(value: number) {
     if (!Number.isFinite(value) || value<0 || value>options.maxIntensity) throw new Error('Invalid intensity limit');

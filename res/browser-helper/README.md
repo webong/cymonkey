@@ -220,35 +220,63 @@ The driver verifies the observed result after each change.
 
 ## Recorded video motion
 
-Bind one selected HTML video to an open Board device session in a trusted
-viewer host. The source must permit local canvas reads. Frames stay local.
-The host can retain the timestamped samples as a timeline.
+Use the viewer router to bind an explicitly selected video in an existing
+browser tab to a granted Board session. The consuming app supplies the
+authorization and the trusted adapter for its browser connection.
 
 ```js
-const sync = createVideoMotionSession(video, {
+const router = createEngineRouter({
+  tabs: tabRouter,
+  executeMainWorld,
+  videoMotion: {
+    authorize: authorizeVideoMotion,
+    attach: attachSelectedVideo,
+  },
+});
+
+const motion = await router.videoMotion.start({tabId, url, videoId}, {
   maxIntensity: 0.5,
-  invoke: action => deviceSession.invoke(action),
-  onSample: sample => timeline.push(sample),
+  device: deviceSession,
   onError: error => showPlaybackError(error),
 });
-startButton.onclick = () => sync.start();
-stopButton.onclick = () => sync.stop();
+stopButton.onclick = () => motion.stop();
+await motion.setIntensity(0.25);
 ```
 
-Here `deviceSession.invoke` is the host’s authenticated Board transport.
-Forward each action as the JSON body of the session’s `POST /actions` endpoint.
-Keep credentials in the host. The signal measures aggregate frame changes
-and includes edits and camera movement. `setIntensity(value)` adjusts the
-scale up to the original limit. Pause and seek clear output. Unmount,
-page exit, video end, and source replacement stop the session.
+`attachSelectedVideo(target, options)` resolves the opaque `videoId` to one
+existing HTML video in the selected document. In a trusted or isolated tab
+runtime, bind it once with `createVideoMotionSession(video, options)`. When
+the adapter crosses a process or browser context boundary, forward only
+that binding's sampler callbacks and controls through the host's scoped
+channel. Notify `options.onStop()` if the selected document or channel
+detaches. The same video ID in a later document needs a new selection.
+
+`deviceSession.invoke(action, sample)` sends the action body to the host's
+authenticated Board session `POST /actions` endpoint. The optional sample
+contains the media time and movement for that pulse. Keep Board credentials
+and the device transport in the trusted host. A device lifetime signal
+on `deviceSession.signal` can notify the viewer when Board closes the session.
+
+The sampler measures aggregate frame changes, including edits and camera
+movement. It uses local frames and reports only motion values. The viewer
+enforces the approved ceiling and checks the selected tab before output.
+Pause and seek clear output. Video replacement, tab detach, and failed device
+actions end the binding. `motion.signal` notifies the app when stopping starts.
+Await `motion.stop()` for device output to drain and the final zero to complete
+if the device session is still reachable.
 
 Configure the simulator in the Board inventory with
 `{"devices":[{"id":"motion","hapticSimulator":{"maxIntensity":0.5}}]}`.
-Open device `simulator` with grants for `haptic.pulse` and `haptic.status`.
-Pulses carry intensity and a duration of 1–250 ms and expire on the receiver.
-To run the recorded-video acceptance test, build the browser helper, set
-`CYMONKEY_CHROME_BIN` to a Chrome executable, and run
-`node --test tests/video-motion-live-test.mjs` with Go and ffmpeg installed.
+Open device `simulator` with a grant for `haptic.pulse`. Include
+`haptic.status` for readback. Viewer pulses expire on the receiver within
+200 ms. The live test uses Chrome and a same-origin recorded WebM. The media
+element must support video frame callbacks and permit canvas reads.
+
+To run the fixture, build with `npm run build:browser-helper` and set
+`CYMONKEY_CHROME_BIN` to a Chrome executable and `EXT_PLUGIN_LIBRARY` to the
+native Ext host library. Run `node --test tests/video-motion-live-test.mjs`
+with Go and ffmpeg installed. The fixture builds the Board guest and uses
+a real, localhost-only operator and authenticated device sessions.
 
 ## Device viewer
 
