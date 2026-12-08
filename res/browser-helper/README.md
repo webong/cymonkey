@@ -170,6 +170,35 @@ Supply the reviewed unpacked Chrome extensions with
 `CYMONKEY_CHROME_READER_VIEW_DIR` and `CYMONKEY_CHROME_DARK_READER_DIR`, and the
 signed Firefox Dark Reader add-on with `CYMONKEY_FIREFOX_DARK_READER_XPI`.
 
+## Fullscreen for a selected video
+
+Configure `createEngineRouter` with `videoFullscreen: {authorize, arm}`.
+The app calls `router.videoFullscreen.arm({tabId, url, videoId}, enabled)`
+to authorize entry or exit and arm one click. It receives a binding with
+`status: 'armed'`, a `result` promise, and `cancel()`, or a failure status
+such as `denied` or `stale-target`.
+
+In the trusted runtime for the selected document, the host's `arm(request)`
+finds the original video reference for the opaque `videoId` and binds its
+control. Keep that reference scoped to the original document and report
+`stale-target` if the document or its connection detaches.
+
+```js
+return armVideoFullscreen(selectedVideo, hostOwnedControl, request);
+```
+
+Fullscreen entry runs directly in the trusted click handler to preserve the
+browser's transient user activation. The result reports the browser's observed
+fullscreen state. For exit, use a control that remains reachable while the
+video is fullscreen, such as the video surface when the host assigns it an
+exit gesture. Cancel a pending binding if the consuming app changes selection.
+
+Run `npm run build:browser-helper` and
+`node --test tests/video-fullscreen-live-test.mjs` with
+`CYMONKEY_CHROME_BIN` and `CYMONKEY_FIREFOX_BIN` set to the browser executables.
+The fixture uses ffmpeg to create a local video and runs in disposable desktop
+profiles.
+
 ## Block ads and trackers for a selected site
 
 In a Chrome or Firefox extension host, declare the `declarativeNetRequest`

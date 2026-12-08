@@ -1,7 +1,8 @@
 import type {createTabRouter} from './tabs.js';
 import {videoMotionPulseDurationMs, type createVideoMotionSession, type MotionOutput} from './video-motion.js';
+import {selectViewerVideo, type ViewerVideoSelection} from './viewer-video-selection.js';
 
-export type ViewerVideoSelection = {tabId: number; url: string; videoId: string};
+export type {ViewerVideoSelection} from './viewer-video-selection.js';
 export type ViewerVideoMotionBinding = {
   start(): void | Promise<void>;
   stop(): void | Promise<void>;
@@ -39,7 +40,7 @@ export function createViewerVideoMotion(options: ViewerVideoMotionOptions, resol
 
   return {
     async start(input: ViewerVideoSelection, settings: ViewerVideoMotionStart) {
-      const target = selectedVideo(input);
+      const target = selectViewerVideo(input);
       const {device, maxIntensity, onError} = settings;
       checkIntensity(maxIntensity, 1);
       if (typeof device?.invoke !== 'function') throw new TypeError('A granted Board device session is required');
@@ -184,15 +185,4 @@ export function createViewerVideoMotion(options: ViewerVideoMotionOptions, resol
 
 function checkIntensity(value: number, maximum: number) {
   if (!Number.isFinite(value) || value < 0 || value > maximum) throw new RangeError('Video motion intensity exceeds its approved range');
-}
-
-function selectedVideo(input: ViewerVideoSelection) {
-  if (!Number.isInteger(input?.tabId) || input.tabId < 0) throw new TypeError('A selected tab ID is required');
-  if (typeof input.videoId !== 'string' || !input.videoId.trim() || input.videoId.length > 128) {
-    throw new TypeError('A selected video ID is required');
-  }
-  if (typeof input.url !== 'string') throw new TypeError('A selected HTTP(S) page URL is required');
-  const url = new URL(input.url);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new TypeError('A selected HTTP(S) page URL is required');
-  return Object.freeze({tabId: input.tabId, url: url.href, videoId: input.videoId});
 }

@@ -50,4 +50,6 @@ export {createSiteBlockingDriver} from './site-blocking.js';
 export type {SiteBlockingDriver, SiteBlockingOptions, SiteBlockingState} from './site-blocking.js';
 export {createVideoMotionSession} from './video-motion.js';
 export type {MotionOutput, MotionSample} from './video-motion.js';
+export {armVideoFullscreen} from './video-fullscreen.js';
+export type {ViewerVideoFullscreenArm, ViewerVideoFullscreenBinding, ViewerVideoFullscreenOptions, ViewerVideoFullscreenRequest} from './video-fullscreen.js';
 export type {ViewerVideoSelection, ViewerVideoMotionBinding, ViewerVideoMotionOptions, ViewerVideoMotionStart} from './viewer-video-motion.js';
