@@ -316,6 +316,10 @@ connected instance. If the action is rejected the response is a **403
 `policy_denied`** with the adapter's reason. This gate applies only to the
 `act` method; other methods pass through without authorization.
 
+Adapter call failures return HTTP 502 with `code: "adapter_call_failed"`.
+When the adapter supplies a structured failure, `adapterCode` can identify the
+cause, such as `stale_reference` for a receipt that needs to be refreshed.
+
 Deleting an instance disconnects Cymonkey display service. It must not terminate the browser
 or native target. Lifecycle events are bounded to 256 entries and addressed by
 cursor through the `/events` operation.

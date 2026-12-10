@@ -136,6 +136,42 @@ window selection, observations and actions after focus changes, denied
 cross-target requests, attribute write and readback, and rejection of an
 old element handle after replacement at the same position.
 
+## Ext adapter parity test
+
+To exercise the opt-in `macos-ext-window` driver through Cymonkey, run the
+signed two-window fixture with a reviewed `window_darwin` archive. For
+release parity, first run `python3 scripts/acceptance.py --require-developer-id`
+from Tip's `window_darwin` directory with the exact public archive and its
+SHA-256 from the published index. Use the same archive and digest below. For
+a local preview, use the ad hoc signed archive and its reviewed digest.
+
+Run one fixture at a time in a logged-in, foreground macOS session. Leave the
+keyboard and pointer idle while the fixture controls focus. The host needs
+Screen Recording, Accessibility, and event-post access. Use an Ext executable
+and native plugin library that match the test architecture. Set `EXT` if the
+matching executable is outside `PATH` and `EXT_PLUGIN_LIBRARY` when running
+from source. For amd64 on Apple silicon, run with Rosetta, set
+`GOARCH=amd64 CGO_ENABLED=0`, and use an amd64 Ext executable with an amd64
+or universal plugin library.
+
+Set `REVIEWED_SHA256` to the reviewed digest. The script installs the
+package in a temporary Ext home and starts the installed Cymonkey display
+engine through its HTTP API.
+
+```sh
+sh res/macos-helper/scripts/run-viewer-smoke.sh --ext-window \
+  /absolute/path/to/window_darwin-1.0.0-darwin-arm64.zip "$REVIEWED_SHA256"
+```
+
+The test uses Cymonkey's viewer and Accessibility calls. It verifies Retina
+capture-to-pointer alignment, focus and window isolation, stale handles,
+trust revocation on an open attachment, and that both windows survive
+disconnect. A scoped Accessibility write requires single-use owner approval,
+and the test checks the approval and action audit events. It also checks that
+requests for raw keyboard input and standalone pointer movement produce no
+native events. Set `CYMONKEY_FIXTURE_SIGN_IDENTITY` to use a local signing
+identity for the fixture.
+
 ## Configuration
 
 Start from `helper-config.example.json`. Configuration contains allowlists and

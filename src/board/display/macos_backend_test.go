@@ -3,6 +3,7 @@ package display
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -16,6 +17,74 @@ import (
 	contract "jangolova/displaykit/contract"
 	"jangolova/displaykit/sdk"
 )
+
+type nativeViewerTestTransport struct {
+	sdk.Caller
+}
+
+func (nativeViewerTestTransport) Close() error { return nil }
+
+type nativeViewerTestCaller func(context.Context, string, json.RawMessage) (json.RawMessage, error)
+
+func (c nativeViewerTestCaller) Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	return c(ctx, method, params)
+}
+
+func TestNativeViewerSessionAppliesPolicyWithoutCooperativeListener(t *testing.T) {
+	const selected = "macos-viewer:selected"
+	var opens, actions, closes int
+	transport := nativeViewerTestTransport{Caller: nativeViewerTestCaller(func(_ context.Context, method string, _ json.RawMessage) (json.RawMessage, error) {
+		switch method {
+		case sdk.MethodHello:
+			return json.Marshal(contract.Hello{
+				ProtocolVersion: contract.ProtocolVersion,
+				Implementation:  contract.Implementation{Name: "test-viewer"},
+				Domains:         []contract.Domain{contract.DomainViewer},
+				Runtimes:        []string{"macos-app", "macos-viewer"},
+				Drivers:         []contract.Driver{"macos-viewer"},
+			})
+		case sdk.MethodCapabilities:
+			return json.Marshal([]contract.Capability{{
+				Name: "pointer.click", Domain: contract.DomainViewer, Runtime: "macos-viewer", Driver: "macos-viewer",
+				Support: contract.SupportMapped, Lifetime: contract.LifetimeAttachment,
+				Persistence: contract.PersistenceSession, Effect: sdk.EffectWrite,
+				InputSchema: objectSchema("surfaceId", "captureId", "x", "y"),
+			}})
+		case sdk.MethodAct:
+			actions++
+			return nil, &sdk.RemoteError{Code: "stale_reference", Message: "capture expired"}
+		default:
+			t.Fatalf("unexpected viewer method: %s", method)
+			return nil, nil
+		}
+	})}
+	session := &nativeViewerSession{
+		openTransport:   func(context.Context) (sdk.Transport, error) { opens++; return transport, nil },
+		closeAttachment: func(context.Context) error { closes++; return nil },
+		policy:          PolicyLimits{AllowedViewerSurfaces: []string{selected}},
+		required:        []string{"pointer.click"},
+		runtime:         "macos-app", targetCapability: "target.macos-cooperative",
+		events: make(chan sdk.EngineEvent, 8),
+	}
+	ctx := context.Background()
+	if _, err := session.Call(ctx, sdk.MethodAct, json.RawMessage(`{"name":"pointer.click","input":{"surfaceId":"macos-viewer:control","captureId":"expired","x":1,"y":1}}`)); err == nil {
+		t.Fatal("viewer allowed the control window")
+	}
+	_, err := session.Call(ctx, sdk.MethodAct, json.RawMessage(`{"name":"pointer.click","input":{"surfaceId":"`+selected+`","captureId":"expired","x":1,"y":1}}`))
+	var remote *sdk.RemoteError
+	if !errors.As(err, &remote) || remote.Code != "stale_reference" {
+		t.Fatalf("viewer lost the adapter's stale reference error: %v", err)
+	}
+	if err := session.Disconnect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.Call(ctx, sdk.MethodCapabilities, nil); err == nil {
+		t.Fatal("viewer reopened a disconnected attachment")
+	}
+	if opens != 1 || actions != 1 || closes != 1 {
+		t.Fatalf("viewer calls: opens=%d actions=%d closes=%d, want one each", opens, actions, closes)
+	}
+}
 
 func TestMacOSCooperativeBackendHandshakesAndEnforcesBundlePolicy(t *testing.T) {
 	spec := sdk.EngineSpec{Options: json.RawMessage(`{
@@ -31,7 +100,7 @@ func TestMacOSCooperativeBackendHandshakesAndEnforcesBundlePolicy(t *testing.T) 
 	var actions atomic.Int32
 	serveFakeMacOSHelper(t, launch, &actions)
 
-	caller := connected.(*macOSInstance)
+	caller := connected.(sdk.Caller)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	raw, err := caller.Call(ctx, "capabilities", json.RawMessage(`{}`))
@@ -100,7 +169,7 @@ func TestMacOSSwiftHelperLive(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	raw, err := connected.(*macOSInstance).Call(ctx, "hello", json.RawMessage(`{}`))
+	raw, err := connected.(sdk.Caller).Call(ctx, "hello", json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}

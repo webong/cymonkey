@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -20,7 +21,11 @@ type engine struct{}
 func newEngine() engine { return engine{} }
 
 func (e engine) Inspect(ctx context.Context) displaykit.Inspection {
-	result := display.Adapter{Host: guestServices(nil)}.InspectEngine(ctx)
+	adapter, err := adapterFor(os.Getenv("CYMONKEY_DISPLAY_ADAPTER"), guestServices(nil))
+	if err != nil {
+		return displaykit.Inspection{Message: err.Error()}
+	}
+	result := adapter.InspectEngine(ctx)
 	return displaykit.Inspection{Available: result.Available, Capabilities: result.Capabilities, Message: result.Message}
 }
 
@@ -53,7 +58,7 @@ func (e engine) Connect(ctx context.Context, spec displaykit.Spec, target displa
 		Adapter: spec.Adapter, RequiredCapabilities: spec.RequiredCapabilities, Source: spec.Source, Options: spec.Options,
 	}, libraryTarget)
 	if err != nil {
-		return nil, err
+		return nil, displayWireError(err)
 	}
 	return newSession(instance, materials), nil
 }
@@ -61,7 +66,10 @@ func (e engine) Connect(ctx context.Context, spec displaykit.Spec, target displa
 // adapterFor chooses the library adapter for the engine name the host selected.
 // The package is installed once per engine name it serves: a driver name pins the
 // backend to that driver, and any other name uses the generic adapter.
-func adapterFor(name string, services sdk.Host) (sdk.EngineAdapter, error) {
+func adapterFor(name string, services sdk.Host) (interface {
+	sdk.EngineAdapter
+	sdk.EngineInspector
+}, error) {
 	switch name {
 	case "playwright", "puppeteer", "cdp", "bidi":
 		return display.WithDriver(name, services)
@@ -151,7 +159,29 @@ func (s *session) Call(ctx context.Context, method string, params json.RawMessag
 	if !ok {
 		return nil, errors.New("module does not implement semantic calls")
 	}
-	return caller.Call(ctx, method, params)
+	result, err := caller.Call(ctx, method, params)
+	return result, displayWireError(err)
+}
+
+// The Ext transport preserves typed plugin failures on the wire.
+func displayWireError(err error) error {
+	var remote *sdk.RemoteError
+	if errors.As(err, &remote) {
+		if remote == nil {
+			return errors.New("display operation failed")
+		}
+		failure := &plugin.RemoteError{Code: remote.Code, Message: remote.Message}
+		response := plugin.Response{APIVersion: plugin.APIVersion, Error: failure}
+		if response.Validate(response.ID) == nil {
+			return failure
+		}
+		// The transport bounds and reports ordinary provider errors.
+		return err
+	}
+	if errors.Is(err, plugin.ErrDenied) {
+		return &plugin.RemoteError{Code: "denied", Message: "display operation denied"}
+	}
+	return err
 }
 
 func (s *session) Authorize(ctx context.Context, request displaykit.AuthorizeRequest) (displaykit.AuthorizeDecision, error) {

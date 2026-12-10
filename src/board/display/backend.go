@@ -19,7 +19,21 @@ type Backend interface {
 }
 
 type NativeOptions struct {
-	ControlListen string `json:"controlListen,omitempty"`
+	ControlListen   string                        `json:"controlListen,omitempty"`
+	Window          *NativeWindowOptions          `json:"window,omitempty"`
+	WindowDiscovery *NativeWindowDiscoveryOptions `json:"windowDiscovery,omitempty"`
+}
+
+// NativeWindowOptions selects one already-running window through the reviewed Ext package.
+type NativeWindowOptions struct {
+	ProcessID int    `json:"processId"`
+	WindowID  string `json:"windowId"`
+}
+
+// NativeWindowDiscoveryOptions lists windows of one approved running application.
+type NativeWindowDiscoveryOptions struct {
+	BundleID  string `json:"bundleId"`
+	ProcessID int    `json:"processId,omitempty"`
 }
 
 type PolicyLimits struct {
@@ -29,6 +43,8 @@ type PolicyLimits struct {
 	// Clipboard and captured viewer targets have independent explicit grants.
 	AllowedClipboardResources []string `json:"allowedClipboardResources,omitempty"`
 	AllowedViewerSurfaces     []string `json:"allowedViewerSurfaces,omitempty"`
+	// The Ext window driver requires explicit grants for Accessibility attribute writes.
+	AllowedWritableAttributes []string `json:"allowedWritableAttributes,omitempty"`
 }
 
 // compositeOptions describes explicit caller-owned module bindings. One

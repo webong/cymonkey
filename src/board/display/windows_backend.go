@@ -3,8 +3,6 @@ package display
 import (
 	"context"
 	"errors"
-	"fmt"
-	"time"
 
 	contract "jangolova/displaykit/contract"
 	"jangolova/displaykit/sdk"
@@ -32,20 +30,5 @@ func (windowsCooperativeBackend) Connect(
 	if target.Kind != "windows-application" {
 		return nil, errors.New("Jangolova Windows backend requires target.kind windows-application")
 	}
-	if config.Host.ListenWebSocket == nil {
-		return nil, errors.New("Jangolova host cooperative listener is required")
-	}
-	host, err := config.Host.ListenWebSocket(config.Native.ControlListen)
-	if err != nil {
-		return nil, fmt.Errorf("create Jangolova Windows control host: %w", err)
-	}
-	running := &macOSInstance{
-		host: host, policy: config.Policy, required: stableStrings(spec.RequiredCapabilities),
-		events:  make(chan sdk.EngineEvent, 8),
-		runtime: "windows-app", targetCapability: "target.windows-cooperative",
-	}
-	running.emit(sdk.EngineEvent{
-		Type: "jangolova.windows.awaiting_helper", Status: sdk.EngineHealthStarting, OccurredAt: time.Now().UTC(),
-	})
-	return running, nil
+	return newCooperativeViewer(spec, config, "windows-app", "target.windows-cooperative", "Windows")
 }

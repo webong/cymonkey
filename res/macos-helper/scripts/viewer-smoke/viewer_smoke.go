@@ -1,4 +1,4 @@
-package main
+package viewersmoke
 
 import (
 	"bufio"
@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +20,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin"
+	"jangolova/displaykit/sdk"
 )
 
 const protocol = "cymonkey/v1alpha1"
@@ -64,11 +65,11 @@ func run(helperPath, dir, mode string) error {
 			done <- err
 			return
 		}
-		control := &rpc{ws: ws}
+		control := &legacyRPC{ws: ws}
 		if mode == "accessibility" {
-			done <- exerciseAccessibility(control, fixture)
+			done <- exerciseAccessibility(ctx, control, fixture)
 		} else {
-			done <- exercise(control, fixture)
+			done <- exerciseViewer(ctx, control, fixture, dir)
 		}
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second}
@@ -106,22 +107,26 @@ func run(helperPath, dir, mode string) error {
 	}
 }
 
-func main() {
-	if len(os.Args) != 4 || os.Args[3] != "viewer" && os.Args[3] != "accessibility" {
-		log.Fatal("usage: viewer-smoke <signed-helper> <test-directory> <viewer|accessibility>")
-	}
-	if err := run(os.Args[1], os.Args[2], os.Args[3]); err != nil {
-		log.Fatal(err)
-	}
-}
-
 type fixtureWindow struct {
+	ProcessKeyboardEvents                                               int
+	ProcessPointerMoves, PointerMoves                                   int
+	ServerX, ServerY                                                    int
+	ServerObserved                                                      bool
 	PID, WindowNumber, X, Y, Width, Height, Clicks, Hits, PointerEvents int
 	Scale, LastX, LastY                                                 float64
 	Focused, AppActive, WindowServerVisible                             bool
 	LastPointer                                                         map[string]float64
-	AccessibilityPresses                                                int
-	AccessibilityText                                                   string
+	RecentProcessPointerMoves, RecentPointerMoves                       []fixtureMove
+	AccessibilityPresses, KeyboardEvents                                int
+	AccessibilityText, ProcessGeneration                                string
+}
+
+type fixtureMove struct {
+	Sequence, WindowNumber           int
+	HasCGEvent                       bool
+	SourcePID                        int64
+	Timestamp                        float64
+	LocalX, LocalY, ScreenX, ScreenY float64
 }
 
 type liveFixture struct {
@@ -141,8 +146,8 @@ func startFixture(ctx context.Context, dir, mode string) (*liveFixture, error) {
 	}
 	binary := filepath.Join(dir, "Cymonkey Viewer Fixture.app/Contents/MacOS/ViewerFixture")
 	args := []string{"--launch-owned-fixture"}
-	if mode == "accessibility" {
-		args = append(args, "--accessibility")
+	if mode != "viewer" {
+		args = append(args, "--"+mode)
 	}
 	if output, err := exec.CommandContext(ctx, binary, args...).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("launch fixture: %w: %s", err, output)
@@ -195,14 +200,14 @@ func findAccessibilityElement(elements []accessibilityElement, identifier string
 	return match, nil
 }
 
-func exerciseAccessibility(r *rpc, f *liveFixture) error {
+func exerciseAccessibility(ctx context.Context, caller sdk.Caller, f *liveFixture) error {
 	var capabilities []struct{ Name string }
-	if _, err := r.call("capabilities", nil, &capabilities); err != nil {
+	if err := call(ctx, caller, sdk.MethodCapabilities, nil, &capabilities); err != nil {
 		return err
 	}
 	for _, name := range []string{"ui.observe", "ui.query", "ui.action.invoke", "ui.attribute.set"} {
 		if !slices.ContainsFunc(capabilities, func(cap struct{ Name string }) bool { return cap.Name == name }) {
-			return fmt.Errorf("signed helper did not advertise %s; an Accessibility grant is required", name)
+			return fmt.Errorf("signed runtime did not advertise %s; an Accessibility grant is required", name)
 		}
 	}
 	windows, err := f.focus("focusA", 0)
@@ -216,7 +221,7 @@ func exerciseAccessibility(r *rpc, f *liveFixture) error {
 	}
 	appSurface := fmt.Sprintf("macos:com.cymonkey.signed-viewer-fixture:%d", a.PID)
 	var described struct{ Surfaces []surface }
-	if _, err := r.call("describe", nil, &described); err != nil {
+	if err := call(ctx, caller, sdk.MethodDescribe, nil, &described); err != nil {
 		return err
 	}
 	if !slices.ContainsFunc(described.Surfaces, func(item surface) bool {
@@ -229,7 +234,7 @@ func exerciseAccessibility(r *rpc, f *liveFixture) error {
 	}
 	observe := func(window fixtureWindow) (accessibilityObservation, error) {
 		var observation accessibilityObservation
-		_, err := r.act("ui.observe", map[string]any{"surfaceId": appSurface, "selector": selector(window)}, &observation)
+		err := act(ctx, caller, "ui.observe", map[string]any{"surfaceId": appSurface, "selector": selector(window)}, &observation)
 		if err != nil {
 			return observation, err
 		}
@@ -263,7 +268,7 @@ func exerciseAccessibility(r *rpc, f *liveFixture) error {
 		return err
 	}
 	var queryA []accessibilityElement
-	if _, err := r.act("ui.query", map[string]any{"surfaceId": appSurface, "selector": selector(a)}, &queryA); err != nil {
+	if err := act(ctx, caller, "ui.query", map[string]any{"surfaceId": appSurface, "selector": selector(a)}, &queryA); err != nil {
 		return fmt.Errorf("query window A with B focused: %w", err)
 	}
 	if _, err := findAccessibilityElement(queryA, "fixture.button.A"); err != nil {
@@ -289,31 +294,31 @@ func exerciseAccessibility(r *rpc, f *liveFixture) error {
 	}
 	fmt.Println("PASS: ui.observe and ui.query stayed within their selected overlapping windows after focus changed")
 
-	press := func(observation accessibilityObservation, element accessibilityElement) (accessibilityReceipt, string, error) {
+	press := func(observation accessibilityObservation, element accessibilityElement) (accessibilityReceipt, error) {
 		var receipt accessibilityReceipt
-		code, err := r.act("ui.action.invoke", map[string]any{
+		err := act(ctx, caller, "ui.action.invoke", map[string]any{
 			"surfaceId": appSurface, "observationId": observation.ID, "target": observation.Target,
 			"elementId": element.ID, "action": "AXPress",
 		}, &receipt)
-		return receipt, code, err
+		return receipt, err
 	}
-	if _, code, err := press(observationA, buttonB); err == nil || code != "stale_reference" && code != "denied" {
-		return fmt.Errorf("foreign window element was not rejected: %s %v", code, err)
+	if _, err := press(observationA, buttonB); !hasRemoteCode(err, "stale_reference", "denied") {
+		return fmt.Errorf("foreign window element was not rejected: %v", err)
 	}
 	forged := accessibilityObservation{ID: observationA.ID, Target: observationB.Target}
-	if _, code, err := press(forged, buttonA); err == nil || code != "stale_reference" && code != "denied" {
-		return fmt.Errorf("forged window target was not rejected: %s %v", code, err)
+	if _, err := press(forged, buttonA); !hasRemoteCode(err, "stale_reference", "denied") {
+		return fmt.Errorf("forged window target was not rejected: %v", err)
 	}
-	if _, err := r.act("ui.query", map[string]any{
+	if err := act(ctx, caller, "ui.query", map[string]any{
 		"surfaceId": fmt.Sprintf("macos:com.cymonkey.unapproved-fixture:%d", a.PID), "selector": selector(a),
 	}, &queryA); err == nil {
 		return errors.New("application surface outside the allowlist was accepted")
 	}
-	fmt.Println("PASS: the signed helper rejected a foreign element, a mismatched window target, and an unapproved app surface")
+	fmt.Println("PASS: the signed runtime rejected a foreign element, a mismatched window target, and an unapproved app surface")
 
-	receipt, code, err := press(observationA, buttonA)
+	receipt, err := press(observationA, buttonA)
 	if err != nil || receipt.Dispatch != "dispatched" || !receipt.Output.OK {
-		return fmt.Errorf("press window A from its original observation: %s %v", code, err)
+		return fmt.Errorf("press window A from its original observation: %+v %v", receipt, err)
 	}
 	if _, err := f.waitForPresses(1); err != nil {
 		return err
@@ -322,13 +327,13 @@ func exerciseAccessibility(r *rpc, f *liveFixture) error {
 		return err
 	}
 	const updated = "Updated A through Cymonkey"
-	code, err = r.act("ui.attribute.set", map[string]any{
+	err = act(ctx, caller, "ui.attribute.set", map[string]any{
 		"surfaceId": appSurface, "observationId": observationA.ID, "target": observationA.Target,
 		"elementId": fieldA.ID, "attribute": "AXValue", "value": updated,
 	}, &receipt)
 	if err != nil || receipt.Dispatch != "dispatched" || !receipt.Output.OK ||
 		receipt.Output.Readback != updated || receipt.Output.ReadbackState != "matches" {
-		return fmt.Errorf("write/read back window A: %+v %s %v", receipt, code, err)
+		return fmt.Errorf("write/read back window A: %+v %v", receipt, err)
 	}
 	state, err := f.waitForPresses(1)
 	if err != nil {
@@ -343,8 +348,8 @@ func exerciseAccessibility(r *rpc, f *liveFixture) error {
 	if _, err := f.state("replaceButtonA"); err != nil {
 		return err
 	}
-	if _, code, err := press(observationA, buttonA); err == nil || code != "stale_reference" {
-		return fmt.Errorf("replaced element was not rejected as stale: %s %v", code, err)
+	if _, err := press(observationA, buttonA); !hasRemoteCode(err, "stale_reference") {
+		return fmt.Errorf("replaced element was not rejected as stale: %v", err)
 	}
 	replacementObservation, err := observe(a)
 	if err != nil {
@@ -358,9 +363,9 @@ func exerciseAccessibility(r *rpc, f *liveFixture) error {
 		replacement.Role != buttonA.Role || replacement.Bounds != buttonA.Bounds {
 		return errors.New("fixture did not replace the element in place with the same selector attributes")
 	}
-	receipt, code, err = press(replacementObservation, replacement)
+	receipt, err = press(replacementObservation, replacement)
 	if err != nil || receipt.Dispatch != "dispatched" || !receipt.Output.OK {
-		return fmt.Errorf("press fresh replacement: %s %v", code, err)
+		return fmt.Errorf("press fresh replacement: %+v %v", receipt, err)
 	}
 	state, err = f.waitForPresses(2)
 	if err != nil {
@@ -424,44 +429,68 @@ type shot struct {
 	Target            struct{ SurfaceID string }
 }
 
-type rpc struct {
+type legacyRPC struct {
 	ws *websocket.Conn
 	id int
 }
 
-func (r *rpc) call(method string, params map[string]any, result any) (string, error) {
-	r.id++
-	if params == nil {
-		params = map[string]any{}
+func (r *legacyRPC) Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	r.id++
 	if err := r.ws.WriteJSON(map[string]any{"id": r.id, "method": method, "params": params}); err != nil {
-		return "", err
+		return nil, err
 	}
 	var response struct {
 		ID     int
 		Result json.RawMessage
-		Error  *struct{ Code, Message string }
+		Error  *sdk.RemoteError
 	}
 	if err := r.ws.ReadJSON(&response); err != nil {
-		return "", err
+		return nil, err
 	}
 	if response.ID != r.id {
-		return "", errors.New("unexpected signed helper response ID")
+		return nil, errors.New("unexpected signed helper response ID")
 	}
 	if response.Error != nil {
-		return response.Error.Code, errors.New(response.Error.Message)
+		return nil, response.Error
 	}
-	return "", json.Unmarshal(response.Result, result)
+	return response.Result, nil
 }
 
-func (r *rpc) act(name string, input map[string]any, result any) (string, error) {
-	return r.call("act", map[string]any{"name": name, "input": input}, result)
+func call(ctx context.Context, caller sdk.Caller, method string, params map[string]any, result any) error {
+	if params == nil {
+		params = map[string]any{}
+	}
+	request, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	response, err := caller.Call(ctx, method, request)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(response, result)
 }
 
-func captureAndFindMarker(r *rpc, target string, frame fixtureWindow) (shot, dimensions, error) {
+func act(ctx context.Context, caller sdk.Caller, name string, input map[string]any, result any) error {
+	return call(ctx, caller, sdk.MethodAct, map[string]any{"name": name, "input": input}, result)
+}
+
+func hasRemoteCode(err error, codes ...string) bool {
+	var wire *plugin.RemoteError
+	if errors.As(err, &wire) && wire != nil {
+		return slices.Contains(codes, wire.Code)
+	}
+	var remote *sdk.RemoteError
+	return errors.As(err, &remote) && remote != nil && slices.Contains(codes, remote.Code)
+}
+
+func captureAndFindMarker(ctx context.Context, caller sdk.Caller, target string, frame fixtureWindow, diagnosticDir string) (shot, dimensions, error) {
 	var capture shot
-	if code, err := r.act("display.capture", map[string]any{"surfaceId": target}, &capture); err != nil {
-		return capture, dimensions{}, fmt.Errorf("capture: %s: %w", code, err)
+	if err := act(ctx, caller, "display.capture", map[string]any{"surfaceId": target}, &capture); err != nil {
+		return capture, dimensions{}, fmt.Errorf("capture: %w", err)
 	}
 	if capture.Target.SurfaceID != target || capture.CaptureID == "" ||
 		capture.CoordinateSpace != "window-local-pixels" ||
@@ -492,7 +521,7 @@ func captureAndFindMarker(r *rpc, target string, frame fixtureWindow) (shot, dim
 		}
 	}
 	if count < 50 {
-		artifact := filepath.Join(os.Args[2], "fixture-marker-diagnostic.png")
+		artifact := filepath.Join(diagnosticDir, "fixture-marker-diagnostic.png")
 		if err := os.WriteFile(artifact, capture.Base64Data, 0600); err != nil {
 			return capture, dimensions{}, fmt.Errorf("save missing-marker fixture image: %w", err)
 		}
@@ -503,9 +532,9 @@ func captureAndFindMarker(r *rpc, target string, frame fixtureWindow) (shot, dim
 	return capture, dimensions{X: xSum / count, Y: ySum / count}, nil
 }
 
-func exercise(r *rpc, f *liveFixture) error {
+func exerciseViewer(ctx context.Context, caller sdk.Caller, f *liveFixture, diagnosticDir string) error {
 	var capabilities []struct{ Name string }
-	if _, err := r.call("capabilities", nil, &capabilities); err != nil {
+	if err := call(ctx, caller, sdk.MethodCapabilities, nil, &capabilities); err != nil {
 		return err
 	}
 	have := map[string]bool{}
@@ -513,7 +542,7 @@ func exercise(r *rpc, f *liveFixture) error {
 		have[cap.Name] = true
 	}
 	if !have["display.capture"] || !have["pointer.click"] {
-		return errors.New("signed helper needs both Screen Recording and Accessibility grants")
+		return errors.New("signed runtime needs both Screen Recording and Accessibility grants")
 	}
 	a, err := f.focus("focusA", 0)
 	if err != nil {
@@ -523,7 +552,7 @@ func exercise(r *rpc, f *liveFixture) error {
 	var targets [2]string
 	for attempt := 0; attempt < 16; attempt++ {
 		targets = [2]string{}
-		if _, err := r.call("describe", nil, &described); err != nil {
+		if err := call(ctx, caller, sdk.MethodDescribe, nil, &described); err != nil {
 			return err
 		}
 		for i, expected := range a {
@@ -548,25 +577,25 @@ func exercise(r *rpc, f *liveFixture) error {
 	}
 	fmt.Println("PASS: fixture launched automatically and window A took focus")
 
-	capture, point, err := captureAndFindMarker(r, targets[0], a[0])
+	capture, point, err := captureAndFindMarker(ctx, caller, targets[0], a[0], diagnosticDir)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("PASS: selected window A produced a %dx%d Retina image; marker at %d,%d\n",
 		capture.Width, capture.Height, point.X, point.Y)
-	click := func() (string, error) {
+	click := func() error {
 		var receipt struct{ Dispatch string }
-		code, err := r.act("pointer.click", map[string]any{
+		err := act(ctx, caller, "pointer.click", map[string]any{
 			"surfaceId": targets[0], "captureId": capture.CaptureID, "x": point.X, "y": point.Y,
 		}, &receipt)
 		if err == nil && receipt.Dispatch != "dispatched" {
-			return code, errors.New("missing dispatch receipt")
+			return errors.New("missing dispatch receipt")
 		}
-		return code, err
+		return err
 	}
 	var pointerErr error
-	if code, err := click(); err != nil {
-		pointerErr = fmt.Errorf("Retina click dispatch failed: %s: %w", code, err)
+	if err := click(); err != nil {
+		pointerErr = fmt.Errorf("Retina click dispatch failed: %w", err)
 	} else {
 		time.Sleep(100 * time.Millisecond)
 		for attempt := 0; attempt < 16; attempt++ {
@@ -583,15 +612,15 @@ func exercise(r *rpc, f *liveFixture) error {
 			pointerErr = fmt.Errorf("Retina click reported dispatched but did not hit window A: clicks=%d/%d, last process event=%v",
 				a[0].Clicks, a[1].Clicks, a[0].LastPointer)
 		} else {
-			fmt.Printf("PASS: signed helper's Retina click hit window A at %.1f,%.1f pt\n", a[0].LastX, a[0].LastY)
+			fmt.Printf("PASS: the signed runtime's Retina click hit window A at %.1f,%.1f pt\n", a[0].LastX, a[0].LastY)
 		}
 	}
 	b, err := f.focus("focusB", 1)
 	if err != nil {
 		return errors.Join(pointerErr, err)
 	}
-	if code, err := click(); err == nil || code != "denied" {
-		return errors.Join(pointerErr, fmt.Errorf("wrong-window click not denied: %s %v", code, err))
+	if err := click(); !hasRemoteCode(err, "denied") {
+		return errors.Join(pointerErr, fmt.Errorf("wrong-window click not denied: %v", err))
 	}
 	afterDenied, err := f.state("state")
 	if err != nil {
@@ -600,7 +629,7 @@ func exercise(r *rpc, f *liveFixture) error {
 	if b[0].PointerEvents != afterDenied[0].PointerEvents {
 		return errors.Join(pointerErr, errors.New("an unexpected fixture event arrived after the focus change"))
 	}
-	fmt.Println("PASS: fixture focused B and the signed helper denied input to A without posting an event")
+	fmt.Println("PASS: fixture focused B and the signed runtime denied input to A without posting an event")
 
 	moved, err := f.focus("moveA", 0)
 	if err != nil {
@@ -609,8 +638,8 @@ func exercise(r *rpc, f *liveFixture) error {
 	if moved[0].X == b[0].X {
 		return errors.Join(pointerErr, errors.New("fixture did not move A"))
 	}
-	if code, err := click(); err == nil || code != "stale_reference" {
-		return errors.Join(pointerErr, fmt.Errorf("moved window did not reject the old capture: %s %v", code, err))
+	if err := click(); !hasRemoteCode(err, "stale_reference") {
+		return errors.Join(pointerErr, fmt.Errorf("moved window did not reject the old capture: %v", err))
 	}
 	afterMove, err := f.state("state")
 	if err != nil {
@@ -619,6 +648,6 @@ func exercise(r *rpc, f *liveFixture) error {
 	if moved[0].PointerEvents != afterMove[0].PointerEvents {
 		return errors.Join(pointerErr, errors.New("an unexpected fixture event arrived after the move"))
 	}
-	fmt.Println("PASS: fixture moved and refocused A; the signed helper rejected the stale capture without posting input")
+	fmt.Println("PASS: fixture moved and refocused A; the signed runtime rejected the stale capture without posting input")
 	return pointerErr
 }

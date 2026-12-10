@@ -1,8 +1,12 @@
 package main
 
 import (
+	"path/filepath"
+	"runtime"
+
 	"cymonkey/src/internal/orchestrator"
 	"cymonkey/src/internal/targetconn"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/home"
 )
 
 // displayPolicy is the host's endpoint and credential policy, offered to display
@@ -21,13 +25,18 @@ func (displayPolicy) Redact(message string, target orchestrator.EngineTarget) st
 	return targetconn.RedactString(message, target)
 }
 
-// displayLaunchEnvironment gives a display engine package what it needs from the
-// host's environment: the browser worker script, when one can be found. The
-// package otherwise starts with ext's scrubbed environment.
+// displayLaunchEnvironment supplies the host-selected paths that the installed
+// display engine needs inside Ext's scrubbed process environment.
 func displayLaunchEnvironment() []string {
-	worker, err := resolveBrowserWorker("browser")
-	if err != nil {
-		return nil
+	var environment []string
+	if runtime.GOOS == "darwin" {
+		if extHome, err := filepath.Abs(home.Config()); err == nil {
+			environment = append(environment, "EXT_HOME="+extHome)
+		}
+		environment = withPluginEngine(environment)
 	}
-	return []string{"CYMONKEY_WORKER=" + worker}
+	if worker, err := resolveBrowserWorker("browser"); err == nil {
+		environment = append(environment, "CYMONKEY_WORKER="+worker)
+	}
+	return environment
 }

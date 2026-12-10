@@ -26,6 +26,7 @@ const (
 	BackendMacOSAppleEvents   BackendName = "macos-apple-events"
 	BackendMacOSAccessibility BackendName = "macos-accessibility"
 	BackendMacOSCooperative   BackendName = "macos-cooperative"
+	BackendMacOSExtWindow     BackendName = "macos-ext-window"
 	BackendWindowsCooperative BackendName = "windows-cooperative"
 )
 

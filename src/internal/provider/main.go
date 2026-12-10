@@ -22,13 +22,15 @@ func registryFrom(factory RegistryFactory) (*orchestrator.Registry, error) {
 
 // Run executes Cymonkey's display command workflow. The root command owns the
 // public invocation and delegates its implementation here.
-func Run(invocation string, args []string, stderr io.Writer, registryFactory RegistryFactory) error {
+func Run(invocation string, args []string, stdout, stderr io.Writer, registryFactory RegistryFactory) error {
 	if len(args) == 0 {
-		return fmt.Errorf("%s requires adapters, connect, serve, or serve-tools", invocation)
+		return fmt.Errorf("%s requires adapters, windows, connect, serve, or serve-tools", invocation)
 	}
 	switch args[0] {
 	case "adapters":
 		return enginesCommand(args[1:], registryFactory)
+	case "windows":
+		return windowsCommand(args[1:], stdout, registryFactory)
 	case "connect":
 		return connectEngineCommand(args[1:], registryFactory)
 	case "serve":
@@ -47,6 +49,7 @@ func usage(w io.Writer, invocation string) error {
 
 Commands:
   adapters                Discover display adapters and availability
+  windows                 List windows for a running macOS application
   connect                 Attach one adapter to a caller-owned target
   serve                   Serve the authenticated display interaction API
   serve-tools             Serve display tools over stdio or HTTP`, invocation)

@@ -138,7 +138,8 @@ func registerDisplayPlugins(registry *orchestrator.Registry) error {
 		if !item.Supports(displayPluginContract, pluginContractVersion) {
 			continue
 		}
-		if err := registry.RegisterEngine(item.Name(), displayplugin.Adapter{Installed: item, Policy: displayPolicy{}, Environment: displayLaunchEnvironment()}); err != nil {
+		environment := append(displayLaunchEnvironment(), "CYMONKEY_DISPLAY_ADAPTER="+item.Name())
+		if err := registry.RegisterEngine(item.Name(), displayplugin.Adapter{Installed: item, Policy: displayPolicy{}, Environment: environment}); err != nil {
 			return err
 		}
 	}

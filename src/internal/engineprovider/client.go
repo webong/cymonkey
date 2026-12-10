@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/webong/ext/pkg/ext-go/engine/plugin"
 )
 
 // Client is an HTTP client for the display service API.
@@ -129,6 +131,10 @@ func (c *Client) do(ctx context.Context, method, path string, body, result any, 
 		responseBody, _ := io.ReadAll(response.Body)
 		if response.StatusCode == http.StatusNotFound {
 			return errors.New("display instance was not found")
+		}
+		var failure ErrorResponse
+		if json.Unmarshal(responseBody, &failure) == nil && failure.Code == "adapter_call_failed" && failure.AdapterCode != "" {
+			return &plugin.RemoteError{Code: failure.AdapterCode, Message: failure.Message}
 		}
 		return fmt.Errorf("unexpected display service status %d: %s", response.StatusCode, strings.TrimSpace(string(responseBody)))
 	}

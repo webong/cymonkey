@@ -322,6 +322,17 @@ cymy display adapters
 cymy display adapters --json
 ```
 
+On macOS, list an approved running application's windows through the installed
+Ext adapter:
+
+```sh
+cymy display windows --app com.example.App
+```
+
+Use `--pid` to distinguish multiple running instances of the same application.
+The command returns the exact window and surface IDs for a separate attachment.
+See [local window setup](../src/board/display/README.md#ext-selected-window-viewer).
+
 Attach to an existing caller-owned target with `connect`. The command
 reports a connected instance as JSON, then remains attached until the
 connection ends or you interrupt it. For a browser exposing CDP:

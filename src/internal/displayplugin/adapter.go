@@ -159,7 +159,7 @@ func method(name string) string { return ContractName + "." + name }
 // InspectEngine reports availability from a short-lived process. A plugin
 // that cannot start or answer is reported unavailable, never as an error.
 func (a Adapter) InspectEngine(ctx context.Context) orchestrator.EngineInspection {
-	proc, err := host.Open(ctx, a.Installed, host.Options{Authorize: probePolicy()})
+	proc, err := host.Open(ctx, a.Installed, host.Options{Authorize: probePolicy(), Env: a.Environment})
 	if err != nil {
 		return orchestrator.EngineInspection{Message: err.Error()}
 	}

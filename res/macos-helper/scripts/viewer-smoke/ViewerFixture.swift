@@ -1,13 +1,45 @@
 import AppKit
+import CoreGraphics
 import Foundation
 
+// Keep a bounded trace of moves delivered to this fixture's monitor or views.
+fileprivate struct MoveHistory {
+    private(set) var count = 0
+    private(set) var recent: [[String: Any]] = []
+
+    mutating func record(_ event: NSEvent) {
+        count += 1
+        var observation: [String: Any] = [
+            "sequence": count, "windowNumber": event.windowNumber, "timestamp": event.timestamp,
+            "localX": event.locationInWindow.x, "localY": event.locationInWindow.y,
+        ]
+        if let cgEvent = event.cgEvent {
+            observation["hasCGEvent"] = true
+            observation["sourcePID"] = cgEvent.getIntegerValueField(.eventSourceUnixProcessID)
+            observation["screenX"] = cgEvent.location.x
+            observation["screenY"] = cgEvent.location.y
+        }
+        recent.append(observation)
+        if recent.count > 16 { recent.removeFirst() }
+    }
+}
+
 final class MarkedPanel: NSView {
-    let marker = NSRect(x: 53, y: 41, width: 18, height: 18)
+    let marker: NSRect
     private(set) var hits = 0
     private(set) var clicks = 0
+    fileprivate private(set) var moves = MoveHistory()
     private(set) var lastX = 0.0
     private(set) var lastY = 0.0
+    init(frame: NSRect, markerX: CGFloat = 53, markerY: CGFloat = 41) {
+        self.marker = NSRect(x: markerX, y: markerY, width: 18, height: 18)
+        super.init(frame: frame)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -24,6 +56,8 @@ final class MarkedPanel: NSView {
         lastX = p.x
         lastY = p.y
     }
+
+    override func mouseMoved(with event: NSEvent) { moves.record(event) }
 }
 
 @MainActor final class AccessibilityPanel: NSView {
@@ -31,13 +65,20 @@ final class MarkedPanel: NSView {
     private let field: NSTextField
     private var button: NSButton?
     private var replacedButtons: [NSButton] = []
+    private(set) var markerPanel: MarkedPanel?
     private(set) var presses = 0
     var text: String { field.stringValue }
 
-    init(frame: NSRect, name: String) {
+    init(frame: NSRect, name: String, withMarker: Bool = false) {
         self.name = name
         self.field = NSTextField(string: "Initial " + name)
         super.init(frame: frame)
+        if withMarker {
+            let panel = MarkedPanel(frame: bounds, markerX: name == "A" ? 53 : 142, markerY: 108)
+            panel.autoresizingMask = [.width, .height]
+            markerPanel = panel
+            addSubview(panel)
+        }
         field.frame = NSRect(x: 16, y: 58, width: 180, height: 24)
         field.setAccessibilityIdentifier("fixture.field." + name)
         addSubview(field)
@@ -66,13 +107,18 @@ final class MarkedPanel: NSView {
 
 @MainActor final class Fixture: NSObject, NSApplicationDelegate {
     let accessibilityMode: Bool
+    let extWindowMode: Bool
     var windows: [NSWindow] = []
     var pointerEvents = 0
+    private var pointerMoves = MoveHistory()
+    var keyboardEvents = 0
+    var keyboardEventsByWindow: [Int: Int] = [:]
     var lastPointer: [String: Any] = [:]
     var monitor: Any?
 
-    init(accessibilityMode: Bool) {
+    init(accessibilityMode: Bool, extWindowMode: Bool) {
         self.accessibilityMode = accessibilityMode
+        self.extWindowMode = extWindowMode
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -88,18 +134,33 @@ final class MarkedPanel: NSView {
             window.title = "Cymonkey Viewer Fixture " + label
             window.isReleasedWhenClosed = false
             if accessibilityMode {
-                window.contentView = AccessibilityPanel(frame: window.contentLayoutRect, name: label)
+                let panel = AccessibilityPanel(frame: window.contentLayoutRect, name: label, withMarker: extWindowMode)
+                window.contentView = panel
+                if let marker = panel.markerPanel {
+                    window.acceptsMouseMovedEvents = true
+                    window.makeFirstResponder(marker)
+                }
             } else {
                 window.contentView = MarkedPanel(frame: window.contentLayoutRect)
             }
             window.orderFront(nil)
             windows.append(window)
         }
-        // The fixture configures only its own ephemeral windows. All test
-        // pointer events will be sent by the signed helper, not this process.
+        // The fixture configures and measures only its own ephemeral windows.
         NSApp.activate(ignoringOtherApps: true)
         windows[0].makeKeyAndOrderFront(nil)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+        var events: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .keyDown, .keyUp]
+        if extWindowMode { events.insert(.mouseMoved) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
+            if event.type == .mouseMoved {
+                self?.pointerMoves.record(event)
+                return event
+            }
+            if event.type == .keyDown || event.type == .keyUp {
+                self?.keyboardEvents += 1
+                self?.keyboardEventsByWindow[event.windowNumber, default: 0] += 1
+                return event
+            }
             self?.pointerEvents += 1
             self?.lastPointer = [
                 "type": Int(event.type.rawValue), "windowNumber": event.windowNumber,
@@ -123,6 +184,10 @@ final class MarkedPanel: NSView {
             windows[0].makeKeyAndOrderFront(nil)
         case "focusB":
             windows[1].makeKeyAndOrderFront(nil)
+        case "nudgeB":
+            let b = windows[1]
+            b.setFrameOrigin(NSPoint(x: b.frame.minX + 45, y: b.frame.minY))
+            b.makeKeyAndOrderFront(nil)
         case "moveA":
             let a = windows[0]
             a.setFrameOrigin(NSPoint(x: a.frame.minX + 29, y: a.frame.minY - 17))
@@ -135,19 +200,36 @@ final class MarkedPanel: NSView {
         default:
             exit(3)
         }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let generation = NSRunningApplication.current.launchDate.map {
+            "\(pid):" + String(format: "%.6f", $0.timeIntervalSince1970)
+        } ?? ""
+        let onScreen = extWindowMode ? CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+        ) as? [[String: Any]] : nil
         let state: [[String: Any]] = windows.map { window in
-            let panel = window.contentView as? MarkedPanel
+            let serverWindow = onScreen?.first {
+                ($0[kCGWindowNumber as String] as? NSNumber)?.intValue == window.windowNumber
+            }
+            let serverBounds = serverWindow?[kCGWindowBounds as String] as? [String: NSNumber]
             let accessibility = window.contentView as? AccessibilityPanel
+            let panel = window.contentView as? MarkedPanel ?? accessibility?.markerPanel
             return [
                 "x": Int(window.frame.minX), "y": Int(window.frame.minY),
                 "width": Int(window.frame.width), "height": Int(window.frame.height),
-                "pid": ProcessInfo.processInfo.processIdentifier, "windowNumber": window.windowNumber,
+                "pid": pid, "windowNumber": window.windowNumber, "processGeneration": generation,
                 "scale": window.backingScaleFactor, "focused": window.isKeyWindow,
                 "appActive": NSApp.isActive, "windowVisible": window.isVisible,
                 "mainWindow": window.isMainWindow,
                 "windowServerVisible": window.occlusionState.contains(.visible),
+                "serverObserved": serverBounds != nil,
+                "serverX": serverBounds?["X"]?.intValue ?? 0, "serverY": serverBounds?["Y"]?.intValue ?? 0,
                 "clicks": panel?.clicks ?? 0, "hits": panel?.hits ?? 0, "lastX": panel?.lastX ?? 0, "lastY": panel?.lastY ?? 0,
                 "pointerEvents": pointerEvents, "lastPointer": lastPointer,
+                "pointerMoves": panel?.moves.count ?? 0, "processPointerMoves": pointerMoves.count,
+                "recentPointerMoves": panel?.moves.recent ?? [], "recentProcessPointerMoves": pointerMoves.recent,
+                "keyboardEvents": keyboardEventsByWindow[window.windowNumber, default: 0],
+                "processKeyboardEvents": keyboardEvents,
                 "accessibilityPresses": accessibility?.presses ?? 0, "accessibilityText": accessibility?.text ?? "",
             ]
         }
@@ -160,12 +242,13 @@ final class MarkedPanel: NSView {
 @main struct ViewerFixtureMain {
     @MainActor static func main() {
         let app = NSApplication.shared
-        let accessibilityMode = CommandLine.arguments.contains("--accessibility")
+        let extWindowMode = CommandLine.arguments.contains("--ext-window")
+        let accessibilityMode = extWindowMode || CommandLine.arguments.contains("--accessibility")
         if CommandLine.arguments.contains("--launch-owned-fixture") {
-            launchOwnedFixture(accessibilityMode: accessibilityMode)
+            launchOwnedFixture(mode: extWindowMode ? "--ext-window" : accessibilityMode ? "--accessibility" : nil)
             return
         }
-        let fixture = Fixture(accessibilityMode: accessibilityMode)
+        let fixture = Fixture(accessibilityMode: accessibilityMode, extWindowMode: extWindowMode)
         let socket = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("fixture.sock").path
         guard attachSocket(path: socket) else { exit(6) }
         app.delegate = fixture
@@ -175,14 +258,14 @@ final class MarkedPanel: NSView {
 
     // Normal foreground LaunchServices launch for this test-owned app.
     // A hidden launch can't exercise WindowServer capture or focus.
-    @MainActor static func launchOwnedFixture(accessibilityMode: Bool) {
+    @MainActor static func launchOwnedFixture(mode: String?) {
         let url = Bundle.main.bundleURL
         let options = NSWorkspace.OpenConfiguration()
         options.activates = true
         options.createsNewApplicationInstance = true
         options.addsToRecentItems = false
         options.allowsRunningApplicationSubstitution = false
-        if accessibilityMode { options.arguments = ["--accessibility"] }
+        if let mode { options.arguments = [mode] }
         var result: Result<NSRunningApplication, any Error>?
         NSWorkspace.shared.openApplication(at: url, configuration: options) { app, error in
             DispatchQueue.main.async {

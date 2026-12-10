@@ -1,8 +1,9 @@
 # Viewer runtimes
 
-Cymonkey's `viewer` domain covers two different kinds of desktop attachment.
-They share the five-operation contract, but they do not have the same authority
-or native implementation.
+Cymonkey's `viewer` domain covers application and display runtimes that share
+a five-operation contract. On macOS, the caller can attach through the
+cooperative helper or explicitly select the Ext driver for an already-running
+window.
 
 | Runtime | Purpose | Native drivers |
 | --- | --- | --- |
@@ -15,6 +16,9 @@ explicitly exposes. A screenshot is an observation of a caller-owned computer di
 does not turn an arbitrary desktop application into a render runtime.
 
 ## Attachment model
+
+The default macOS driver, `macos-cooperative`, and the Windows helper use a
+cooperative attachment.
 
 ```text
 caller-owned desktop application or display
@@ -48,8 +52,8 @@ Application runtimes may advertise only the operations they can safely map:
 - `app.command.list`, `app.command.describe`, and `app.command.invoke` when
   the owner has registered typed application commands.
 
-Viewer runtimes may advertise only after the selected display/window and native
-permission are available:
+Cooperative viewer runtimes may advertise only after the selected display or
+window and native permissions are available:
 
 - `display.describe` and `display.capture`;
 - `pointer.move`, `pointer.click`, `pointer.drag`, and `pointer.scroll`;
@@ -63,6 +67,8 @@ permission removes the affected capability rather than creating a privileged
 fallback.
 
 ## macOS mapping
+
+### Cooperative helper
 
 `res/macos-helper` is the reference application helper. It maps allowlisted
 Apple Event commands and uses Ext for bounded, target-scoped Accessibility
@@ -82,6 +88,27 @@ of viewer capture.
 The same package provides a Swift userscript catalog and managed-runtime
 controller for a caller-owned macOS host. The host retains ownership of the
 application it augments.
+
+### Already-running window through Ext
+
+Select `macos-ext-window` to attach to one approved, already-running window
+through the installed and trusted Ext `window_darwin` package. The target
+app runs normally without a Cymonkey helper or runtime protocol. Cymonkey
+checks the approved application and exact viewer surface, then opens a new
+Ext guest for that attachment. Disconnect releases the guest and leaves the
+target app running. See the
+[selected-window configuration](../src/board/display/README.md#ext-selected-window-viewer).
+
+Window capture requires Screen Recording consent. Click, drag, and scroll use
+capture pixels and require exact-window focus and the relevant macOS grants.
+Its scoped Accessibility operations stay within the same selected window.
+To replace text, use `ui.attribute.set` on a control with a writable
+`AXValue` that the caller's policy permits. Standalone `pointer.move` and raw
+`keyboard.type` and `keyboard.press` are unsupported because macOS can
+route those events to another window. The
+[signed two-window parity test](../res/macos-helper/README.md#ext-adapter-parity-test)
+also checks that a scoped write requires single-use owner approval and records
+the approval and action events through Cymonkey's HTTP API.
 
 ## Windows mapping
 

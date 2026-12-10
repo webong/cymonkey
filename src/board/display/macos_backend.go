@@ -33,28 +33,42 @@ func (macOSCooperativeBackend) Connect(
 	if target.Kind != "macos-application" {
 		return nil, errors.New("Jangolova macOS backend requires target.kind macos-application")
 	}
+	return newCooperativeViewer(spec, config, "macos-app", "target.macos-cooperative", "macOS")
+}
+
+type cooperativeViewer struct {
+	*nativeViewerSession
+	host sdk.Listener
+}
+
+func newCooperativeViewer(spec sdk.EngineSpec, config Options, runtime, targetCapability, label string) (sdk.EngineInstance, error) {
 	if config.Host.ListenWebSocket == nil {
 		return nil, errors.New("Jangolova host cooperative listener is required")
 	}
 	host, err := config.Host.ListenWebSocket(config.Native.ControlListen)
 	if err != nil {
-		return nil, fmt.Errorf("create Jangolova macOS control host: %w", err)
+		return nil, fmt.Errorf("create Jangolova %s control host: %w", label, err)
 	}
-	running := &macOSInstance{
-		host: host, policy: config.Policy,
-		required: stableStrings(spec.RequiredCapabilities),
-		events:   make(chan sdk.EngineEvent, 8),
-		runtime:  "macos-app", targetCapability: "target.macos-cooperative",
+	session := &nativeViewerSession{
+		openTransport: host.WaitConnection, closeAttachment: host.Close,
+		policy: config.Policy, required: stableStrings(spec.RequiredCapabilities),
+		events: make(chan sdk.EngineEvent, 8), runtime: runtime, targetCapability: targetCapability,
 	}
-	running.emit(sdk.EngineEvent{
-		Type: "jangolova.macos.awaiting_helper", Status: sdk.EngineHealthStarting,
+	session.emit(sdk.EngineEvent{
+		Type: "jangolova." + session.platform() + ".awaiting_helper", Status: sdk.EngineHealthStarting,
 		OccurredAt: time.Now().UTC(),
 	})
-	return running, nil
+	return &cooperativeViewer{nativeViewerSession: session, host: host}, nil
 }
 
-type macOSInstance struct {
-	host             sdk.Listener
+// nativeViewerSession owns capability negotiation and action policy. A backend
+// supplies the transport that presents the viewer protocol and closes only its
+// own attachment when the session disconnects.
+type nativeViewerSession struct {
+	openTransport    func(context.Context) (sdk.Transport, error)
+	closeAttachment  func(context.Context) error
+	authorizeInput   func(json.RawMessage) error
+	transportDone    <-chan struct{}
 	policy           PolicyLimits
 	required         []string
 	runtime          string
@@ -71,17 +85,17 @@ type macOSInstance struct {
 	eventsClosed     bool
 }
 
-var _ sdk.EngineInstance = (*macOSInstance)(nil)
-var _ sdk.EngineHealthProvider = (*macOSInstance)(nil)
-var _ sdk.EngineCapabilityProvider = (*macOSInstance)(nil)
-var _ sdk.EngineEventSource = (*macOSInstance)(nil)
-var _ sdk.EngineCallerLaunchProvider = (*macOSInstance)(nil)
-var _ sdk.WebSocketHostProvider = (*macOSInstance)(nil)
-var _ sdk.Caller = (*macOSInstance)(nil)
+var _ sdk.EngineInstance = (*nativeViewerSession)(nil)
+var _ sdk.EngineHealthProvider = (*nativeViewerSession)(nil)
+var _ sdk.EngineCapabilityProvider = (*nativeViewerSession)(nil)
+var _ sdk.EngineEventSource = (*nativeViewerSession)(nil)
+var _ sdk.Caller = (*nativeViewerSession)(nil)
+var _ sdk.EngineCallerLaunchProvider = (*cooperativeViewer)(nil)
+var _ sdk.WebSocketHostProvider = (*cooperativeViewer)(nil)
 
-func (i *macOSInstance) BridgeWebSocketHost() sdk.Listener { return i.host }
+func (i *cooperativeViewer) BridgeWebSocketHost() sdk.Listener { return i.host }
 
-func (i *macOSInstance) EngineCallerLaunch() sdk.CallerLaunch {
+func (i *cooperativeViewer) EngineCallerLaunch() sdk.CallerLaunch {
 	return sdk.CallerLaunch{Environment: map[string]string{
 		"JANGOLOVA_CONTROL_URL":      i.host.Endpoint(),
 		"JANGOLOVA_CONTROL_TOKEN":    i.host.Token(),
@@ -89,7 +103,7 @@ func (i *macOSInstance) EngineCallerLaunch() sdk.CallerLaunch {
 	}}
 }
 
-func (i *macOSInstance) Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+func (i *nativeViewerSession) Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
 	connection, err := i.ensureConnected(ctx)
 	if err != nil {
 		return nil, err
@@ -112,7 +126,7 @@ func (i *macOSInstance) Call(ctx context.Context, method string, params json.Raw
 		if !capabilityAllowed(i.policy.AllowedCapabilities, action.Name) || !i.advertises(action.Name) {
 			return nil, fmt.Errorf("Jangolova policy denied capability %q", action.Name)
 		}
-		if i.runtime == "macos-app" && !nativeResourceAllowed(i.policy, action) {
+		if i.runtime == "macos-app" && i.authorizeInput == nil && !nativeResourceAllowed(i.policy, action) {
 			return nil, errors.New("Jangolova policy denied the macOS application surface")
 		}
 		return connection.Call(ctx, method, params)
@@ -143,7 +157,7 @@ func nativeResourceAllowed(policy PolicyLimits, action semanticAction) bool {
 	return bundleAllowedForMacOSAction(policy.AllowedBundleIDs, action.Input)
 }
 
-func (i *macOSInstance) ensureConnected(ctx context.Context) (sdk.Transport, error) {
+func (i *nativeViewerSession) ensureConnected(ctx context.Context) (sdk.Transport, error) {
 	i.stateMu.RLock()
 	if i.closed {
 		i.stateMu.RUnlock()
@@ -159,15 +173,19 @@ func (i *macOSInstance) ensureConnected(ctx context.Context) (sdk.Transport, err
 	i.connectMu.Lock()
 	defer i.connectMu.Unlock()
 	i.stateMu.RLock()
+	if i.closed {
+		i.stateMu.RUnlock()
+		return nil, errors.New("Jangolova macOS control host is disconnected")
+	}
 	if i.connection != nil {
 		connection := i.connection
 		i.stateMu.RUnlock()
 		return connection, nil
 	}
 	i.stateMu.RUnlock()
-	connection, err := i.host.WaitConnection(ctx)
+	connection, err := i.openTransport(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("wait for caller-owned Jangolova macOS helper: %w", err)
+		return nil, fmt.Errorf("connect to the Jangolova %s viewer: %w", i.platform(), err)
 	}
 	capabilities, err := i.handshake(ctx, connection)
 	if err != nil {
@@ -195,7 +213,7 @@ func (i *macOSInstance) ensureConnected(ctx context.Context) (sdk.Transport, err
 	return connection, nil
 }
 
-func (i *macOSInstance) handshake(ctx context.Context, connection sdk.Transport) ([]contract.Capability, error) {
+func (i *nativeViewerSession) handshake(ctx context.Context, connection sdk.Transport) ([]contract.Capability, error) {
 	rawHello, err := connection.Call(ctx, sdk.MethodHello, json.RawMessage(`{}`))
 	if err != nil {
 		return nil, fmt.Errorf("Jangolova macOS helper hello: %w", err)
@@ -225,7 +243,7 @@ func (i *macOSInstance) handshake(ctx context.Context, connection sdk.Transport)
 	return filtered, nil
 }
 
-func (i *macOSInstance) advertises(name string) bool {
+func (i *nativeViewerSession) advertises(name string) bool {
 	i.stateMu.RLock()
 	defer i.stateMu.RUnlock()
 	for _, capability := range i.capabilities {
@@ -236,7 +254,7 @@ func (i *macOSInstance) advertises(name string) bool {
 	return false
 }
 
-func (i *macOSInstance) Disconnect(ctx context.Context) error {
+func (i *nativeViewerSession) Disconnect(ctx context.Context) error {
 	i.stateMu.Lock()
 	if i.closed {
 		i.stateMu.Unlock()
@@ -245,24 +263,29 @@ func (i *macOSInstance) Disconnect(ctx context.Context) error {
 	i.closed = true
 	i.connection = nil
 	i.stateMu.Unlock()
-	err := i.host.Close(ctx)
+	err := i.closeAttachment(ctx)
 	i.finish(sdk.EngineEvent{Type: "jangolova." + i.platform() + ".disconnected", Status: sdk.EngineHealthStopped, OccurredAt: time.Now().UTC()})
 	return err
 }
 
-func (i *macOSInstance) EngineHealth(context.Context) sdk.EngineHealth {
+func (i *nativeViewerSession) EngineHealth(context.Context) sdk.EngineHealth {
 	i.stateMu.RLock()
 	defer i.stateMu.RUnlock()
 	status, message := sdk.EngineHealthStarting, "waiting for caller-owned "+i.platform()+" helper"
 	if i.closed {
 		status, message = sdk.EngineHealthStopped, "Jangolova "+i.platform()+" control host is disconnected"
 	} else if i.connection != nil {
-		status, message = sdk.EngineHealthHealthy, "caller-owned "+i.platform()+" helper is connected"
+		select {
+		case <-i.transportDone:
+			status, message = sdk.EngineHealthUnhealthy, "the Ext viewer guest has ended"
+		default:
+			status, message = sdk.EngineHealthHealthy, "caller-owned "+i.platform()+" helper is connected"
+		}
 	}
 	return sdk.EngineHealth{Status: status, Message: message, ObservedAt: time.Now().UTC()}
 }
 
-func (i *macOSInstance) Authorize(ctx context.Context, request sdk.AuthorizeRequest) (sdk.AuthorizeDecision, error) {
+func (i *nativeViewerSession) Authorize(ctx context.Context, request sdk.AuthorizeRequest) (sdk.AuthorizeDecision, error) {
 	action := strings.TrimSpace(request.Action)
 	if action == "" {
 		return sdk.AuthorizeDecision{Authorized: false}, errors.New("Jangolova macOS action name is required")
@@ -282,10 +305,15 @@ func (i *macOSInstance) Authorize(ctx context.Context, request sdk.AuthorizeRequ
 	if !advertised {
 		return sdk.AuthorizeDecision{Authorized: false, Reason: fmt.Sprintf("Jangolova action %q was not advertised by macOS helper", action)}, nil
 	}
+	if i.authorizeInput != nil {
+		if err := i.authorizeInput(request.Input); err != nil {
+			return sdk.AuthorizeDecision{Reason: err.Error()}, nil
+		}
+	}
 	return sdk.AuthorizeDecision{Authorized: true}, nil
 }
 
-func (i *macOSInstance) EngineCapabilities() []string {
+func (i *nativeViewerSession) EngineCapabilities() []string {
 	i.stateMu.RLock()
 	defer i.stateMu.RUnlock()
 	if len(i.capabilityNames) == 0 {
@@ -294,16 +322,16 @@ func (i *macOSInstance) EngineCapabilities() []string {
 	return append([]string(nil), i.capabilityNames...)
 }
 
-func (i *macOSInstance) EngineEvents() <-chan sdk.EngineEvent { return i.events }
+func (i *nativeViewerSession) EngineEvents() <-chan sdk.EngineEvent { return i.events }
 
-func (i *macOSInstance) platform() string {
+func (i *nativeViewerSession) platform() string {
 	if i.runtime == "windows-app" {
 		return "windows"
 	}
 	return "macos"
 }
 
-func (i *macOSInstance) emit(event sdk.EngineEvent) {
+func (i *nativeViewerSession) emit(event sdk.EngineEvent) {
 	i.eventsMu.RLock()
 	defer i.eventsMu.RUnlock()
 	if i.eventsClosed {
@@ -315,7 +343,7 @@ func (i *macOSInstance) emit(event sdk.EngineEvent) {
 	}
 }
 
-func (i *macOSInstance) finish(event sdk.EngineEvent) {
+func (i *nativeViewerSession) finish(event sdk.EngineEvent) {
 	i.eventsOnce.Do(func() {
 		i.eventsMu.Lock()
 		defer i.eventsMu.Unlock()

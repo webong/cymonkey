@@ -81,11 +81,12 @@ target. There is no unreviewed download-and-execute plugin loader.
 | `browser.bidi` | driver | `viewer` + `render` / `browser-dom` | `bidi` | `webdriver-bidi` |
 | `browser.safari-mcp` | driver | `viewer` + `render` / `browser-dom` | `safari-mcp` | `mcp-streamable-http` |
 | `viewer.macos` | runtime | `viewer/macos-app` | `macos-cooperative` | authenticated local WebSocket to helper |
+| `viewer.macos` | runtime | `viewer/macos-app` | `macos-ext-window` | installed Ext `window_darwin` guest |
 | `render.godot` | runtime | `render/godot` | `websocket` | `websocket` |
 
-The current macOS helper may map an action through Apple Events or
-Accessibility after user consent. Those are helper implementation details;
-the attachment driver remains `macos-cooperative`.
+The default macOS attachment uses `macos-cooperative`. Set `macos-ext-window`
+explicitly to use a reviewed Ext package for a selected window. See the
+[selected-window configuration](../src/board/display/README.md#ext-selected-window-viewer).
 
 ## App-owned web view libraries
 

@@ -57,11 +57,19 @@ var _ sdk.EngineCapabilityProvider = (*instance)(nil)
 var _ sdk.EngineEventSource = (*instance)(nil)
 var _ sdk.Caller = (*instance)(nil)
 
-func (a Adapter) InspectEngine(context.Context) sdk.EngineInspection {
-	capabilities := stableStrings(append(capabilityNames(),
+func (a Adapter) InspectEngine(ctx context.Context) sdk.EngineInspection {
+	return a.inspectEngine(ctx, true)
+}
+
+func (a Adapter) inspectEngine(ctx context.Context, includeExtWindow bool) sdk.EngineInspection {
+	capabilities := append(capabilityNames(),
 		"app.command.describe", "app.command.invoke", "app.command.list",
 		"target.macos-cooperative", "target.windows-cooperative", "ui.action.invoke", "ui.attribute.set", "ui.query",
-	))
+	)
+	if includeExtWindow && windowDarwinAvailable(ctx) {
+		capabilities = append(capabilities, windowDarwinTargetCapability)
+	}
+	capabilities = stableStrings(capabilities)
 	if _, err := exec.LookPath("node"); err != nil {
 		return sdk.EngineInspection{Available: true, Capabilities: capabilities, Message: "macOS viewer runtime is available; browser runtime requires Node.js: " + err.Error()}
 	}

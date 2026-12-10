@@ -20,6 +20,8 @@ import (
 	"cymonkey/src/internal/manifest"
 	"cymonkey/src/internal/orchestrator"
 	"cymonkey/src/internal/targetconn"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin/transport/jsonline"
 	"jangolova/displaykit/bridge"
 )
 
@@ -490,13 +492,24 @@ func (s *Service) handleInstanceCall(w http.ResponseWriter, r *http.Request, id 
 	defer cancel()
 	result, err := caller.Call(callCtx, request.Method, request.Params)
 	if err != nil {
+		failure := ErrorResponse{Code: "adapter_call_failed", Message: err.Error()}
+		var remote *plugin.RemoteError
+		if errors.As(err, &remote) && remote != nil && remote.Code != jsonline.FailureCode {
+			response := plugin.Response{APIVersion: plugin.APIVersion, Error: remote}
+			if response.Validate(response.ID) == nil {
+				failure.AdapterCode = remote.Code
+			}
+		}
 		if record.redact != nil {
-			err = errors.New(record.redact(err.Error()))
+			failure.Message = record.redact(failure.Message)
+			if record.redact(failure.AdapterCode) != failure.AdapterCode {
+				failure.AdapterCode = ""
+			}
 		}
 		if request.Method == "act" {
-			s.appendActionAudit(id, record, "failed", actionName, err.Error())
+			s.appendActionAudit(id, record, "failed", actionName, failure.Message)
 		}
-		writeError(w, http.StatusBadGateway, "adapter_call_failed", err.Error())
+		writeJSON(w, http.StatusBadGateway, failure)
 		return
 	}
 	if record.redactJSON != nil {

@@ -49,7 +49,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	case "browser":
 		return browserCommand(args[1:], stdout)
 	case "display":
-		return provider.Run("cymy display", args[1:], stderr, engineRegistry)
+		return provider.Run("cymy display", args[1:], stdout, stderr, engineRegistry)
 	case "operator":
 		return operatorCommand(args[1:], stdout, stderr)
 	case "device":

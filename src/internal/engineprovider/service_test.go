@@ -14,6 +14,7 @@ import (
 	"cymonkey/src/internal/manifest"
 	"cymonkey/src/internal/orchestrator"
 	"cymonkey/src/internal/targetconn"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin"
 )
 
 type fakeEngineAdapter struct {
@@ -24,6 +25,7 @@ type fakeEngineAdapter struct {
 	instances    []*fakeEngineInstance
 	capabilities []string
 	callResult   string
+	callError    error
 	screenshot   bool
 }
 
@@ -36,7 +38,7 @@ func (f *fakeEngineAdapter) Connect(
 	defer f.mu.Unlock()
 	f.spec = spec
 	f.target = target
-	f.instance = &fakeEngineInstance{events: make(chan orchestrator.EngineEvent, 4), callResult: f.callResult, screenshot: f.screenshot}
+	f.instance = &fakeEngineInstance{events: make(chan orchestrator.EngineEvent, 4), callResult: f.callResult, callError: f.callError, screenshot: f.screenshot}
 	f.instances = append(f.instances, f.instance)
 	return f.instance, nil
 }
@@ -57,6 +59,7 @@ type fakeEngineInstance struct {
 	events       chan orchestrator.EngineEvent
 	once         sync.Once
 	callResult   string
+	callError    error
 	screenshot   bool
 }
 
@@ -84,6 +87,9 @@ func (f *fakeEngineInstance) isDisconnected() bool {
 func (f *fakeEngineInstance) EngineEvents() <-chan orchestrator.EngineEvent { return f.events }
 func (f *fakeEngineInstance) EngineCapabilities() []string                  { return []string{"describe", "act"} }
 func (f *fakeEngineInstance) Call(_ context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	if f.callError != nil {
+		return nil, f.callError
+	}
 	if f.screenshot && method == "act" && strings.Contains(string(params), "window.screenshot") {
 		return json.RawMessage(`{"pngBase64":"cG5n"}`), nil
 	}
@@ -323,6 +329,40 @@ func TestServiceRedactsResolvedCredentialFromSuccessfulResult(t *testing.T) {
 	response := performRequest(service.Routes(), http.MethodPost, "/v1/display-instances/redaction-result/call", `{"method":"describe","params":{}}`)
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "resolved-secret") || !strings.Contains(response.Body.String(), "[REDACTED]") {
 		t.Fatalf("response was not redacted: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestServicePreservesAdapterFailureCodeAndRedactsCredentials(t *testing.T) {
+	registry := orchestrator.NewRegistry()
+	const secret = "resolved-secret"
+	adapter := &fakeEngineAdapter{callError: &plugin.RemoteError{Code: "stale_reference", Message: "stale receipt for " + secret}}
+	if err := registry.RegisterEngine("echo", adapter); err != nil {
+		t.Fatal(err)
+	}
+	resolver := targetconn.ResolverFunc(func(context.Context, targetconn.Request) (targetconn.Material, error) {
+		return targetconn.Material{Headers: map[string]string{"Authorization": "Bearer " + secret}, ExpiresAt: time.Now().Add(time.Minute)}, nil
+	})
+	service, err := NewService(registry, "test-token", WithTargetResolver(resolver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(service.Routes())
+	defer server.Close()
+	defer service.Close(t.Context())
+	client := NewClient(server.URL, "test-token")
+	const instanceID = "stale-receipt"
+	_, err = client.Connect(t.Context(), ConnectRequest{
+		APIVersion: APIVersion, InstanceID: instanceID, Engine: EngineSpec{Adapter: "echo"},
+		Target: Target{Kind: "browser", Endpoints: []TargetEndpoint{{Name: "control", Protocol: "cdp", URL: "wss://browser.example/control", CredentialRef: "session"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Call(t.Context(), instanceID, "act", json.RawMessage(`{"name":"pointer.click"}`))
+	var remote *plugin.RemoteError
+	if !errors.As(err, &remote) || remote.Code != "stale_reference" ||
+		strings.Contains(remote.Message, secret) || !strings.Contains(remote.Message, "[REDACTED]") {
+		t.Fatalf("expected a redacted stale reference, got %v", err)
 	}
 }
 

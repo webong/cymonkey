@@ -35,7 +35,7 @@ func WithDriver(driver string, hosts ...sdk.Host) (DriverPreset, error) {
 }
 
 func (p DriverPreset) InspectEngine(ctx context.Context) sdk.EngineInspection {
-	return p.adapter.InspectEngine(ctx)
+	return p.adapter.inspectEngine(ctx, false)
 }
 
 func (p DriverPreset) Connect(ctx context.Context, spec sdk.EngineSpec, target sdk.EngineTarget) (sdk.EngineInstance, error) {

@@ -64,6 +64,42 @@ approval. No operator implementation is imported by this Go module.
 
 See the [SDK guide](sdk/README.md).
 
+## Ext selected-window viewer
+
+On macOS, install `window_darwin` version `1.0.0` through Ext and trust the
+reviewed package. An ad hoc build can be used on the local Mac.
+
+```sh
+cymy display windows --app com.example.App
+```
+
+The command lists the running application's process ID and its windows with
+their exact IDs and bounds. Use `--pid` when more than one process has that
+bundle ID. Window discovery reads the reviewed adapter's window list and
+releases the guest before printing the candidates.
+
+To attach, use `driver: "macos-ext-window"` with a target of kind
+`macos-application`. Set `native.window.processId` and `native.window.windowId`
+to the process ID and the chosen `windowId`. In
+`policy`, allow the application's bundle ID and the exact viewer surface ID
+`macos-viewer:` followed by the selected window ID. Use
+`policy.allowedWritableAttributes` to grant specific Accessibility writes.
+Cymonkey resolves installed packages and approvals from the host's Ext home.
+Set `EXT_HOME` in the Cymonkey host environment to use a separate installation.
+The engine listing reports `target.macos-ext-window` once the compatible
+package is installed and trusted. The attachment reports the actions available
+for its selected window and macOS grants.
+
+Each attachment owns a fresh guest and binds one running window. Click, drag,
+and scroll use capture pixels, and the `ui.*` operations use the same selected
+viewer surface. The Ext window driver reports standalone pointer moves and
+raw keyboard input as unsupported because macOS can deliver those events to
+another window. A control with a writable `AXValue` supports scoped text
+replacement. The cooperative driver remains the default.
+
+The [Ext session guide](https://github.com/webong/ext/blob/ext-macos-v0.5.0/src/ctx/system/capture/surface/session.md#attach-and-use)
+describes the adapter contract.
+
 ## Fresh UI observations
 
 `jangolova/ui.Client` borrows one caller-owned surface for `Observe` and

@@ -24,7 +24,8 @@ func TestWindowsCooperativeBackendNegotiatesOwnerHelper(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	raw, err := connected.(*macOSInstance).Call(ctx, "capabilities", json.RawMessage(`{}`))
+	caller := connected.(sdk.Caller)
+	raw, err := caller.Call(ctx, "capabilities", json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +33,7 @@ func TestWindowsCooperativeBackendNegotiatesOwnerHelper(t *testing.T) {
 	if err := json.Unmarshal(raw, &capabilities); err != nil || len(capabilities) != 2 {
 		t.Fatalf("capabilities = %s, %v", raw, err)
 	}
-	if _, err := connected.(*macOSInstance).Call(ctx, "act", json.RawMessage(`{"name":"display.capture","input":{"surfaceId":"windows-viewer:42-99"}}`)); err != nil {
+	if _, err := caller.Call(ctx, "act", json.RawMessage(`{"name":"display.capture","input":{"surfaceId":"windows-viewer:42-99"}}`)); err != nil {
 		t.Fatal(err)
 	}
 }
