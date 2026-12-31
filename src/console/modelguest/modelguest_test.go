@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	"github.com/webong/ext/pkg/ext-go/engine/plugin"
 	"github.com/webong/ext/src/ctn/contract/inference"
 	ginference "github.com/webong/ext/src/ctn/inference"
 )
@@ -86,8 +87,10 @@ func installFixture(t *testing.T) store.Installed {
 	}
 	work := t.TempDir()
 	packageDir := filepath.Join(work, "package")
-	if _, err := ginference.PackageExecutable(ginference.ExecutablePackage{
-		ID: "fixture", Version: "1.0.0", Binary: binary, OutputDir: packageDir,
+	if _, err := store.SealExecutable(store.ExecutablePackage{
+		Descriptor: ginference.Descriptor(plugin.Identity{ID: "fixture", Version: "1.0.0"}),
+		Protocol:   ginference.ContractName + "/" + ginference.ContractVersion,
+		Binary:     binary, OutputDir: packageDir,
 	}); err != nil {
 		t.Fatalf("package guest: %v", err)
 	}

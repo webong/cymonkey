@@ -149,7 +149,7 @@ Run one fixture at a time in a logged-in, foreground macOS session. Leave the
 keyboard and pointer idle while the fixture controls focus. The host needs
 Screen Recording, Accessibility, and event-post access. Use an Ext executable
 and native plugin library that match the test architecture. Set `EXT` if the
-matching executable is outside `PATH` and `EXT_PLUGIN_LIBRARY` when running
+matching executable is outside `PATH` and `EXT_PLEDGE_LIBRARY` when running
 from source. For amd64 on Apple silicon, run with Rosetta, set
 `GOARCH=amd64 CGO_ENABLED=0`, and use an amd64 Ext executable with an amd64
 or universal plugin library.

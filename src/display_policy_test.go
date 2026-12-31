@@ -18,12 +18,12 @@ func TestDisplayLaunchEnvironmentResolvesHostPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("EXT_HOME", "owner-ext")
-	t.Setenv("EXT_PLUGIN_LIBRARY", "owner-ext-plugin.dylib")
+	t.Setenv("EXT_PLEDGE_LIBRARY", "owner-ext-plugin.dylib")
 	t.Setenv("CYMONKEY_WORKER", "worker.mjs")
 	t.Setenv("DISPLAY_TEST_PRIVATE_ENV", "must not be inherited")
 	want := []string{
 		"EXT_HOME=" + filepath.Join(dir, "owner-ext"),
-		"EXT_PLUGIN_LIBRARY=" + filepath.Join(dir, "owner-ext-plugin.dylib"),
+		"EXT_PLEDGE_LIBRARY=" + filepath.Join(dir, "owner-ext-plugin.dylib"),
 		"CYMONKEY_WORKER=" + filepath.Join(dir, "worker.mjs"),
 	}
 	if got := displayLaunchEnvironment(); !slices.Equal(got, want) {

@@ -10,11 +10,10 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/webong/ext/pkg/ext-go/cengine/plugin/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/storelayout"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/process"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/storelayout"
 	model "github.com/webong/ext/src/ctn/contract/model"
 	bridge "github.com/webong/ext/src/ctn/model"
 	"jangolova/contentkit"
@@ -98,7 +97,7 @@ func startExtEngine(ctx context.Context, config engineConfig) (*onnxEngine, erro
 		return nil, errors.Join(err, os.RemoveAll(root))
 	}
 	proc, err := host.Open(ctx, entry.Package, host.Options{
-		Launch: &process.Command{Path: entry.Path, Args: []string{"run"}},
+		Launch: &host.Command{Path: entry.Path, Args: []string{"run"}},
 		Verify: func(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err

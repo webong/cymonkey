@@ -12,14 +12,14 @@ import (
 // operator's ext-lib directory. Pass a trusted absolute path, never a path
 // nominated through a plugin request or service argument.
 func withPluginEngine(environment []string) []string {
-	const key = "EXT_PLUGIN_LIBRARY="
+	const key = "EXT_PLEDGE_LIBRARY="
 	out := make([]string, 0, len(environment)+1)
 	for _, value := range environment {
 		if len(value) < len(key) || !strings.EqualFold(value[:len(key)], key) {
 			out = append(out, value)
 		}
 	}
-	if path := os.Getenv("EXT_PLUGIN_LIBRARY"); path != "" {
+	if path := os.Getenv("EXT_PLEDGE_LIBRARY"); path != "" {
 		if absolute, err := filepath.Abs(path); err == nil {
 			out = append(out, key+absolute)
 		}
@@ -29,12 +29,12 @@ func withPluginEngine(environment []string) []string {
 	if err != nil {
 		return out
 	}
-	file := "libext_plugin_host.so"
+	file := "libext_pledge_host.so"
 	switch runtime.GOOS {
 	case "darwin":
-		file = "libext_plugin_host.dylib"
+		file = "libext_pledge_host.dylib"
 	case "windows":
-		file = "ext_plugin_host.dll"
+		file = "ext_pledge_host.dll"
 	}
 	path := filepath.Join(filepath.Dir(executable), "ext-lib", file)
 	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {

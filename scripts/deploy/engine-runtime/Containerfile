@@ -24,8 +24,8 @@ COPY scripts/browser-worker.mjs ./browser-worker.mjs
 COPY scripts/cymonkey-worker.mjs ./cymonkey-worker.mjs
 COPY --from=builder /out/cymy /usr/local/bin/cymy
 COPY --from=builder /out/cymy /usr/local/bin/cymonkey
-COPY scripts/install-ext-plugin-library.sh /tmp/install-ext-plugin-library.sh
-RUN sh /tmp/install-ext-plugin-library.sh /usr/local/bin/ext-lib
+COPY scripts/install-ext-pledge-library.sh /tmp/install-ext-pledge-library.sh
+RUN sh /tmp/install-ext-pledge-library.sh /usr/local/bin/ext-lib
 
 ENV CYMONKEY_BROWSER_WORKER=/usr/local/lib/cymonkey/display/browser-worker.mjs
 ENV CYMONKEY_WORKER=/usr/local/lib/cymonkey/display/cymonkey-worker.mjs

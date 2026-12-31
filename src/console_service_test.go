@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	authoring "github.com/webong/ext/pkg/ext-go/cengine/pledge/packages"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 	commandrun "jangolova/commandkit/run"
 )
 
@@ -32,7 +32,7 @@ func installConsoleService(t *testing.T) store.Installed {
 	}
 	executable := filepath.Join(source, "console")
 	buildGuest(t, executable, "src/console/cmd/console")
-	manifest, err := packagekit.ExecutableManifest("console", "1.0.0", []plugin.Contract{pluginContract(consoleServiceContract)}, executable)
+	manifest, err := authoring.ExecutableManifest("console", "1.0.0", []plugin.Contract{pluginContract(consoleServiceContract)}, executable)
 	if err != nil {
 		t.Fatal(err)
 	}

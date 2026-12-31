@@ -13,13 +13,13 @@ contain a catalog of model runtimes, display engines, or device drivers.
 
 ## Installing the packages
 
-Running plugins requires the native engine from the [Ext plugin 0.5.0 release](https://github.com/webong/ext/releases/tag/ext-plugin-v0.5.0). Verify the archive for your OS and architecture against the release's `checksums.txt`. Set `EXT_PLUGIN_LIBRARY` to the absolute path of the extracted host library, or install it in `ext-lib/` beside `cymy`: `libext_plugin_host.dylib` on macOS, `libext_plugin_host.so` on Linux, or `ext_plugin_host.dll` on Windows. Discovering and building packages does not execute plugin code; launching a plugin without the engine fails closed.
+Running plugins requires the native engine from the [Ext pledge 0.10.0 release](https://github.com/webong/ext/releases/tag/ext-pledge-v0.10.0). Verify the archive for your OS and architecture against the release's `checksums.txt`. Set `EXT_PLEDGE_LIBRARY` to the absolute path of the extracted host library, or install it in `ext-lib/` beside `cymy`: `libext_pledge_host.dylib` on macOS, `libext_pledge_host.so` on Linux, or `ext_pledge_host.dll` on Windows. Installing, listing, trusting and building packages use the engine too, though they do not execute plugin code; without the engine they fail closed.
 
 For Linux and macOS source builds, the installer downloads only the pinned
 release and checks the archive SHA-256:
 
 ```sh
-sh scripts/install-ext-plugin-library.sh .cache/bin/ext-lib
+sh scripts/install-ext-pledge-library.sh .cache/bin/ext-lib
 ```
 
 The old manifest and handshake are not accepted. Point `CYMONKEY_PLUGIN_DIR` at a new directory when upgrading from an old installation. Rebuild and review packages with the current tools before installing them there. Keep the old directory for rollback with the old executable; do not reuse its trust decisions for rebuilt packages.
@@ -118,8 +118,17 @@ list never leaves the host.
 The package serves cooperative targets (macOS and Windows helpers, which connect
 back to the engine with the launch variables it returns) and browser and CDP
 targets through a Node worker; the host passes it the worker script path when it
-launches it. The Safari bridge is a separate host engine, `safari-mcp`, and is
+launches it. The Safari bridge is a separate Ext package, `safari-mcp`, and is
 not offered through this package.
+
+## Display engines installed by ext
+
+Cymonkey also registers every `display.engine/v1` package that ext has installed
+and the user has trusted with `ext package trust`. It reads ext's package store
+(`EXT_HOME`, or ext's default home) and never writes to it. Trust is checked again before
+each launch, an untrusted package is skipped, and a package never replaces an
+engine that is already registered. `safari-mcp`, from `xallet/tab`, is the first
+of these.
 
 ## Console service package
 

@@ -18,9 +18,9 @@ import (
 	"cymonkey/src/internal/manifest"
 	"cymonkey/src/internal/orchestrator"
 	"github.com/gorilla/websocket"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	authoring "github.com/webong/ext/pkg/ext-go/cengine/pledge/packages"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 	"jangolova/displaykit"
 	"jangolova/displaykit/bridge"
 )
@@ -52,7 +52,7 @@ func installDisplayEngine(t *testing.T) store.Installed {
 		operations = append(operations, plugin.Operation{Name: operation})
 	}
 	contract := plugin.Contract{ContractRef: plugin.ContractRef{Name: ContractName, Version: ContractVersion}, Operations: operations}
-	pluginManifest, err := packagekit.ExecutableManifest("display-engine", "1.0.0", []plugin.Contract{contract}, filepath.Join(source, "provider"))
+	pluginManifest, err := authoring.ExecutableManifest("display-engine", "1.0.0", []plugin.Contract{contract}, filepath.Join(source, "provider"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -167,10 +167,10 @@ func guestServices(caller plugin.ReverseCaller) sdk.Host {
 			}
 			return listener{listening}, nil
 		},
-		// The Safari bridge is a host engine of its own (safari-mcp); it is not
+		// The Safari bridge is an ext package of its own (safari-mcp); it is not
 		// offered through this package.
 		ConnectSafari: func(context.Context, sdk.EngineSpec, sdk.EngineTarget) (sdk.EngineInstance, error) {
-			return nil, errors.New("the Safari bridge is served by the safari-mcp engine, not this package")
+			return nil, errors.New("the Safari bridge is served by the safari-mcp ext package, not this package")
 		},
 		Redact: host.redact,
 	}

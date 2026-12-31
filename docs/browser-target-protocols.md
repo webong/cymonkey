@@ -153,6 +153,20 @@ stdio. Jangolova must not launch that process. Xallet or the native target
 provider owns `safaridriver`, Safari, and a private standard MCP relay that
 converts the stdio transport to Streamable HTTP.
 
+The `safari-mcp` engine is an Ext package from
+[`xallet/tab`](https://github.com/xallet/tab/tree/main/safari_mcp), not part of
+Cymonkey. Install it with ext and trust it; Cymonkey then registers it under its
+package ID:
+
+```sh
+ext package install <safari-mcp package>
+ext package trust safari-mcp
+```
+
+The relay's credential comes from the endpoint's `credentialRef` (see
+[target connection security](target-connection-security.md)); the package does
+not see Cymonkey's environment, so the former `bearerTokenEnv` option is gone.
+
 ```json
 {
   "apiVersion": "cymonkey.display/v1alpha1",
@@ -160,8 +174,7 @@ converts the stdio transport to Streamable HTTP.
   "engine": {
     "adapter": "safari-mcp",
     "options": {
-      "protocolVersion": "2025-06-18",
-      "bearerTokenEnv": "SAFARI_MCP_RELAY_TOKEN"
+      "protocolVersion": "2025-06-18"
     }
   },
   "target": {
@@ -169,7 +182,8 @@ converts the stdio transport to Streamable HTTP.
     "endpoints": [{
       "name": "safari-mcp",
       "protocol": "mcp-streamable-http",
-      "url": "http://safari-mcp-relay.internal/mcp"
+      "url": "http://safari-mcp-relay.internal/mcp",
+      "credentialRef": "safari-mcp-relay"
     }]
   }
 }
@@ -279,7 +293,7 @@ Xallet/native              Jangolova                    Browser/driver
 
 ## Experimental availability
 
-The Jangolova Safari MCP adapter is implemented, but Apple's server is currently
+The Safari MCP package is implemented, but Apple's server is currently
 associated with Safari 27 beta and Safari Technology Preview 247 rather than a
 stable Safari baseline. Xallet should therefore advertise the MCP target only
 after detecting `safaridriver --mcp`; otherwise it should use the existing

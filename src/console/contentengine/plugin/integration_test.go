@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"cymonkey/src/console/contentengine"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	authoring "github.com/webong/ext/pkg/ext-go/cengine/pledge/packages"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 	"jangolova/contentkit"
 )
 
@@ -46,7 +46,7 @@ func installProgram(t *testing.T, packages *store.Store, name, program string) s
 		operations = append(operations, plugin.Operation{Name: operation})
 	}
 	contract := plugin.Contract{ContractRef: plugin.ContractRef{Name: contentkit.ProviderContract, Version: contentkit.ProviderContractVersion}, Operations: operations}
-	manifest, err := packagekit.ExecutableManifest(name, "1.0.0", []plugin.Contract{contract}, filepath.Join(source, "provider"))
+	manifest, err := authoring.ExecutableManifest(name, "1.0.0", []plugin.Contract{contract}, filepath.Join(source, "provider"))
 	if err != nil {
 		t.Fatal(err)
 	}

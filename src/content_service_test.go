@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	authoring "github.com/webong/ext/pkg/ext-go/cengine/pledge/packages"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 )
 
 func TestContentCommandsRunInTheInstalledContentService(t *testing.T) {
@@ -36,7 +36,7 @@ func TestContentCommandsRunInTheInstalledContentService(t *testing.T) {
 	}
 	executable := filepath.Join(source, "content")
 	buildGuest(t, executable, "src/console/cmd/content")
-	manifest, err := packagekit.ExecutableManifest("content", "1.0.0", []plugin.Contract{pluginContract(contentServiceContract)}, executable)
+	manifest, err := authoring.ExecutableManifest("content", "1.0.0", []plugin.Contract{pluginContract(contentServiceContract)}, executable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestContentCommandsRunInTheInstalledContentService(t *testing.T) {
 	if output, err := upgradeBuild.CombinedOutput(); err != nil {
 		t.Fatalf("build upgrade: %v\n%s", err, output)
 	}
-	manifest, err = packagekit.ExecutableManifest("content", "1.0.1", []plugin.Contract{pluginContract(contentServiceContract)}, executable)
+	manifest, err = authoring.ExecutableManifest("content", "1.0.1", []plugin.Contract{pluginContract(contentServiceContract)}, executable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestContentServeStreamsItsLogsAndStopsWhenCanceled(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(source, "provider"), data, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		manifest, err := packagekit.ExecutableManifest(name, "1.0.0", []plugin.Contract{pluginContract(contract)}, filepath.Join(source, "provider"))
+		manifest, err := authoring.ExecutableManifest(name, "1.0.0", []plugin.Contract{pluginContract(contract)}, filepath.Join(source, "provider"))
 		if err != nil {
 			t.Fatal(err)
 		}

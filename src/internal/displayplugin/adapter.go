@@ -12,10 +12,9 @@ import (
 
 	"cymonkey/src/internal/manifest"
 	"cymonkey/src/internal/orchestrator"
-	"github.com/webong/ext/pkg/ext-go/cengine/plugin/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/process"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	"jangolova/displaykit"
 )
 
@@ -49,10 +48,12 @@ type Adapter struct {
 	// Environment adds "NAME=value" entries to the package's scrubbed launch
 	// environment, for example the path of the browser worker script.
 	Environment []string
+	// Verify, when set, rechecks caller-owned trust before each launch.
+	Verify func(context.Context) error
 }
 
 // launch returns how to start the package, or nil to use its default.
-func (a Adapter) launch() (*process.Command, error) {
+func (a Adapter) launch() (*host.Command, error) {
 	if len(a.Environment) == 0 {
 		return nil, nil
 	}
@@ -60,7 +61,7 @@ func (a Adapter) launch() (*process.Command, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &process.Command{Path: executable, Env: a.Environment}, nil
+	return &host.Command{Path: executable, Env: a.Environment}, nil
 }
 
 // maxRedactBytes bounds a message the engine asks the host to redact.
@@ -159,7 +160,7 @@ func method(name string) string { return ContractName + "." + name }
 // InspectEngine reports availability from a short-lived process. A plugin
 // that cannot start or answer is reported unavailable, never as an error.
 func (a Adapter) InspectEngine(ctx context.Context) orchestrator.EngineInspection {
-	proc, err := host.Open(ctx, a.Installed, host.Options{Authorize: probePolicy(), Env: a.Environment})
+	proc, err := host.Open(ctx, a.Installed, host.Options{Verify: a.Verify, Authorize: probePolicy(), Env: a.Environment})
 	if err != nil {
 		return orchestrator.EngineInspection{Message: err.Error()}
 	}
@@ -207,7 +208,7 @@ func (a Adapter) Connect(ctx context.Context, spec manifest.EngineSpec, target o
 	if err != nil {
 		return nil, err
 	}
-	proc, err := host.Open(ctx, a.Installed, host.Options{Authorize: sessionPolicy(), Reverse: reverseOptions(a.Policy, target), Launch: launch})
+	proc, err := host.Open(ctx, a.Installed, host.Options{Verify: a.Verify, Authorize: sessionPolicy(), Reverse: reverseOptions(a.Policy, target), Launch: launch})
 	if err != nil {
 		return nil, err
 	}

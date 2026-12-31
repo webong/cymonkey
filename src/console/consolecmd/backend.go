@@ -11,7 +11,7 @@ import (
 	endpointmodels "cymonkey/src/console/generation"
 	"cymonkey/src/console/modelguest"
 
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 	"github.com/webong/ext/src/ctn/contract/inference"
 )
 

@@ -64,7 +64,8 @@ docker run --rm \
 
 The image contains Cymonkey, Node.js, Playwright Core, Puppeteer Core, the
 browser interaction worker, and the dependency-free WebDriver Classic adapter.
-It also contains the Safari MCP client. It deliberately contains no Chromium,
+It does not contain the Safari MCP client: install and trust the `safari-mcp`
+package in an ext home and mount it, with `EXT_HOME` set to its path. The image deliberately contains no Chromium,
 Firefox, WebKit runtime, Safari driver, or display server.
 
 ## Direct composite container
