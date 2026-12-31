@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 // Stream performs one request with synchronous lifecycle, delta, usage and
@@ -148,7 +148,7 @@ func (c *Client) streamRaw(ctx context.Context, request inference.GenerationRequ
 					}
 					call.Name += part.Function.Name
 					call.Arguments = append(call.Arguments, part.Function.Arguments...)
-					if err := emit(inference.GenerationEvent{Kind: "tool.delta", Index: part.Index, CallID: call.ID, ToolName: part.Function.Name, ArgumentsDelta: part.Function.Arguments}); err != nil {
+					if err := emit(inference.GenerationEvent{Kind: "tool.delta", Index: int64(part.Index), CallID: call.ID, ToolName: part.Function.Name, ArgumentsDelta: part.Function.Arguments}); err != nil {
 						return err
 					}
 				}
@@ -201,14 +201,14 @@ func (c *Client) streamRaw(ctx context.Context, request inference.GenerationRequ
 				case "tool_use":
 					calls[event.Index] = &inference.ToolCall{ID: event.Block.ID, Name: event.Block.Name}
 					fallback[event.Index] = event.Block.Input
-					if err := emit(inference.GenerationEvent{Kind: "tool.delta", Index: event.Index, CallID: event.Block.ID, ToolName: event.Block.Name}); err != nil {
+					if err := emit(inference.GenerationEvent{Kind: "tool.delta", Index: int64(event.Index), CallID: event.Block.ID, ToolName: event.Block.Name}); err != nil {
 						return err
 					}
 				case "thinking", "redacted_thinking":
 					block := event.Block
 					thinking[event.Index] = &block
 					if block.Thinking != "" {
-						if err := emit(inference.GenerationEvent{Kind: "reasoning.delta", Index: event.Index, Text: block.Thinking}); err != nil {
+						if err := emit(inference.GenerationEvent{Kind: "reasoning.delta", Index: int64(event.Index), Text: block.Thinking}); err != nil {
 							return err
 						}
 					}
@@ -243,7 +243,7 @@ func (c *Client) streamRaw(ctx context.Context, request inference.GenerationRequ
 					block.Thinking += event.Delta.Thinking
 					block.Signature += event.Delta.Signature
 					if event.Delta.Thinking != "" {
-						return emit(inference.GenerationEvent{Kind: "reasoning.delta", Index: event.Index, Text: event.Delta.Thinking})
+						return emit(inference.GenerationEvent{Kind: "reasoning.delta", Index: int64(event.Index), Text: event.Delta.Thinking})
 					}
 				case "input_json_delta":
 					call := calls[event.Index]
@@ -251,7 +251,7 @@ func (c *Client) streamRaw(ctx context.Context, request inference.GenerationRequ
 						return errors.New("tool delta without tool start")
 					}
 					call.Arguments = append(call.Arguments, event.Delta.JSON...)
-					if err := emit(inference.GenerationEvent{Kind: "tool.delta", Index: event.Index, CallID: call.ID, ArgumentsDelta: event.Delta.JSON}); err != nil {
+					if err := emit(inference.GenerationEvent{Kind: "tool.delta", Index: int64(event.Index), CallID: call.ID, ArgumentsDelta: event.Delta.JSON}); err != nil {
 						return err
 					}
 				default:
@@ -311,7 +311,7 @@ func (c *Client) streamRaw(ctx context.Context, request inference.GenerationRequ
 				index := len(calls)
 				copy := call
 				calls[index] = &copy
-				if err := emit(inference.GenerationEvent{Kind: "tool.delta", Index: index, CallID: call.ID, ToolName: call.Name, ArgumentsDelta: string(call.Arguments)}); err != nil {
+				if err := emit(inference.GenerationEvent{Kind: "tool.delta", Index: int64(index), CallID: call.ID, ToolName: call.Name, ArgumentsDelta: string(call.Arguments)}); err != nil {
 					return err
 				}
 			}
@@ -386,15 +386,14 @@ func emitCompleted(response inference.GenerationResponse, emit func(inference.Ge
 		copied := call
 		copied.Arguments = append(json.RawMessage(nil), call.Arguments...)
 		copied.ProviderData = append(json.RawMessage(nil), call.ProviderData...)
-		if err := emit(inference.GenerationEvent{Kind: "tool.completed", Index: index, CallID: call.ID, ToolName: call.Name, Call: &copied}); err != nil {
+		if err := emit(inference.GenerationEvent{Kind: "tool.completed", Index: int64(index), CallID: call.ID, ToolName: call.Name, Call: copied}); err != nil {
 			return err
 		}
 	}
-	usage := response.Usage
-	if err := emit(inference.GenerationEvent{Kind: "usage", Usage: &usage}); err != nil {
+	if err := emit(inference.GenerationEvent{Kind: "usage", Usage: response.Usage}); err != nil {
 		return err
 	}
-	return emit(inference.GenerationEvent{Kind: "completed", Response: &snapshot})
+	return emit(inference.GenerationEvent{Kind: "completed", Response: snapshot})
 }
 
 // readSSE handles comments, multi-line data, and final events without a trailing

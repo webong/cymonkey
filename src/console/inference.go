@@ -12,11 +12,11 @@ import (
 
 	"jangolova/contentkit"
 
+	"cymonkey/src/console/inference"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin/validate/jsonschema"
-	"github.com/webong/ext/src/ctn/contract/inference"
 )
 
-// The model contract is ext's res/int/inference. This file holds the
+// The model contract is the inference package. This file holds the
 // Console's composition on top of it: a text message helper, the result check
 // every model call goes through, and a router over explicitly registered
 // models.
@@ -248,7 +248,7 @@ func ValidateEmbeddings(response inference.EmbeddingResponse, request inference.
 		return fmt.Errorf("%w: embedding dimensions exceed bounds", contentkit.ErrInvalidGeneration)
 	}
 	for _, embedding := range response.Embeddings {
-		if embedding.Index < 0 || embedding.Index >= len(request.Inputs) || len(embedding.Vector) != dimension {
+		if embedding.Index < 0 || embedding.Index >= int64(len(request.Inputs)) || len(embedding.Vector) != dimension {
 			return fmt.Errorf("%w: inconsistent embedding dimensions", contentkit.ErrInvalidGeneration)
 		}
 		for _, v := range embedding.Vector {

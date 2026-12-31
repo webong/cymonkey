@@ -1,6 +1,6 @@
 // Package modelguest runs an installed ext model adapter (an
 // inference.provider/v1 package) as a guest of the Console and exposes it as
-// ext inference interfaces.
+// the Console's inference interfaces.
 //
 // Every inference.provider/v1 operation is exposed. Streams travel over
 // ext.stream: a generation stream ends with a completed event carrying the
@@ -19,12 +19,11 @@ import (
 	"sync"
 	"time"
 
+	"cymonkey/src/console/inference"
 	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host"
 	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin/guest/stream"
-	"github.com/webong/ext/src/ctn/contract/inference"
-	ginference "github.com/webong/ext/src/ctn/inference"
 )
 
 // Values are the adapter's configuration, passed as the EXT_ADAPTER_VALUE_*
@@ -37,7 +36,6 @@ type Values struct {
 // Provider is one running adapter guest.
 type Provider struct {
 	process *host.Process
-	client  *ginference.Client
 }
 
 var (
@@ -59,8 +57,8 @@ const closeTimeout = 5 * time.Second
 // environment. Every call is limited to the operations the reviewed
 // descriptor declares for the inference contract and ext.stream.
 func Open(ctx context.Context, installed store.Installed, values Values) (*Provider, error) {
-	if !declares(installed.Manifest.Descriptor, ginference.ContractName, ginference.ContractVersion) {
-		return nil, fmt.Errorf("package %q does not declare %s/%s", installed.Manifest.Descriptor.Identity.ID, ginference.ContractName, ginference.ContractVersion)
+	if !declares(installed.Manifest.Descriptor, inference.ContractName, inference.ContractVersion) {
+		return nil, fmt.Errorf("package %q does not declare %s/%s", installed.Manifest.Descriptor.Identity.ID, inference.ContractName, inference.ContractVersion)
 	}
 	if strings.TrimSpace(values.Endpoint) == "" || values.APIKey == "" {
 		return nil, errors.New("model adapter needs an endpoint and an API key")
@@ -83,12 +81,12 @@ func Open(ctx context.Context, installed store.Installed, values Values) (*Provi
 	if err != nil {
 		return nil, err
 	}
-	return &Provider{process: proc, client: ginference.NewClient(caller{proc})}, nil
+	return &Provider{process: proc}, nil
 }
 
 // Generate runs one non-streaming generation in the guest.
 func (p *Provider) Generate(ctx context.Context, request inference.GenerationRequest) (inference.GenerationResponse, error) {
-	return p.client.Generate(ctx, request)
+	return call[inference.GenerationResponse](ctx, caller{p.process}, inference.OperationGenerate, request)
 }
 
 // Stream runs one streaming generation in the guest. Events go to sink as
@@ -98,7 +96,7 @@ func (p *Provider) Stream(ctx context.Context, request inference.GenerationReque
 	if sink == nil {
 		return inference.GenerationResponse{}, errors.New("stream sink is required")
 	}
-	events, err := p.client.Stream(ctx, request)
+	events, err := openStream(ctx, caller{p.process}, inference.OperationStream, request)
 	if err != nil {
 		return inference.GenerationResponse{}, err
 	}
@@ -107,10 +105,10 @@ func (p *Provider) Stream(ctx context.Context, request inference.GenerationReque
 	for {
 		batch, err := events.Read(ctx, streamBatch)
 		if err != nil {
-			return inference.GenerationResponse{}, err
+			return inference.GenerationResponse{}, modelError(inference.OperationStream, err)
 		}
 		for _, item := range batch.Items {
-			event, err := ginference.DecodeEvent(item)
+			event, err := decodeItem[inference.GenerationEvent](item)
 			if err != nil {
 				return inference.GenerationResponse{}, err
 			}
@@ -118,10 +116,10 @@ func (p *Provider) Stream(ctx context.Context, request inference.GenerationReque
 				return inference.GenerationResponse{}, fmt.Errorf("%w: event after the completed event", inference.ErrInvalidResponse)
 			}
 			if event.Kind == inference.EventKindCompleted {
-				if event.Response == nil {
+				if event.Response.Model == "" {
 					return inference.GenerationResponse{}, fmt.Errorf("%w: completed event without a response", inference.ErrInvalidResponse)
 				}
-				final = event.Response
+				final = &event.Response
 				continue
 			}
 			if err := sink.Emit(ctx, event); err != nil {
@@ -140,13 +138,13 @@ func (p *Provider) Stream(ctx context.Context, request inference.GenerationReque
 
 // Transcribe runs one transcription in the guest.
 func (p *Provider) Transcribe(ctx context.Context, request inference.TranscriptionRequest) (inference.TranscriptionResponse, error) {
-	return p.client.Transcribe(ctx, request)
+	return call[inference.TranscriptionResponse](ctx, caller{p.process}, inference.OperationTranscribe, request)
 }
 
 // Synthesize opens a speech stream in the guest. The returned stream reads
 // audio under ctx; Close ends it in the guest too.
 func (p *Provider) Synthesize(ctx context.Context, request inference.SpeechRequest) (inference.SpeechStream, error) {
-	audio, err := p.client.Synthesize(ctx, request)
+	audio, err := openStream(ctx, caller{p.process}, inference.OperationSynthesize, request)
 	if err != nil {
 		return nil, err
 	}
@@ -155,17 +153,17 @@ func (p *Provider) Synthesize(ctx context.Context, request inference.SpeechReque
 
 // Capabilities reports what the adapter declares it serves.
 func (p *Provider) Capabilities(ctx context.Context) (inference.ProviderInfo, error) {
-	return p.client.Capabilities(ctx)
+	return call[inference.ProviderInfo](ctx, caller{p.process}, inference.OperationCapabilities, inference.Empty{})
 }
 
 // Embed runs one embedding request in the guest.
 func (p *Provider) Embed(ctx context.Context, request inference.EmbeddingRequest) (inference.EmbeddingResponse, error) {
-	return p.client.Embed(ctx, request)
+	return call[inference.EmbeddingResponse](ctx, caller{p.process}, inference.OperationEmbed, request)
 }
 
 // Models lists the models the adapter reports.
 func (p *Provider) Models(ctx context.Context) ([]inference.ModelInfo, error) {
-	return p.client.Models(ctx)
+	return call[inference.ModelList](ctx, caller{p.process}, inference.OperationModels, inference.Empty{})
 }
 
 // Close ends the guest process.
@@ -205,11 +203,11 @@ func (s *speechStream) Read(p []byte) (int, error) {
 		}
 		batch, err := s.stream.Read(s.ctx, streamBatch)
 		if err != nil {
-			s.err = err
+			s.err = modelError(inference.OperationSynthesize, err)
 			continue
 		}
 		for _, item := range batch.Items {
-			chunk, err := ginference.DecodeAudio(item)
+			chunk, err := decodeItem[[]byte](item)
 			if err != nil {
 				s.err = err
 				break
@@ -236,8 +234,7 @@ func closeStream(ctx context.Context, client *stream.Client) error {
 	return client.Close(ctx)
 }
 
-// caller adapts a host process to the contract-level caller ext's typed
-// inference client uses.
+// caller adapts a host process to the caller ext's typed calls and streams use.
 type caller struct{ process *host.Process }
 
 func (c caller) Call(ctx context.Context, contract plugin.ContractRef, operation string, payload json.RawMessage) (json.RawMessage, error) {
@@ -255,7 +252,7 @@ func authorize(ctx context.Context, request plugin.Request) error {
 		return err
 	}
 	switch request.Contract.Name {
-	case ginference.ContractName, "ext.stream":
+	case inference.ContractName, "ext.stream":
 		return nil
 	}
 	return fmt.Errorf("%w: model adapter contract %q", plugin.ErrDenied, request.Contract.Name)

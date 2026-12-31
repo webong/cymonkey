@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 // openAIServer answers the OpenAI-compatible endpoints the client uses and
@@ -77,7 +77,7 @@ func TestStreamDeliversDeltasThroughAnEventSink(t *testing.T) {
 	var kinds []string
 	var text strings.Builder
 	response, err := client.Stream(context.Background(), inference.GenerationRequest{Model: "m1", Messages: userText("hi")}, inference.SinkFunc(func(_ context.Context, event inference.GenerationEvent) error {
-		kinds = append(kinds, event.Kind)
+		kinds = append(kinds, string(event.Kind))
 		if event.Kind == "text.delta" {
 			text.WriteString(event.Text)
 		}

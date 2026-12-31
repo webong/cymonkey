@@ -11,7 +11,7 @@ import (
 	"mime"
 	"net/http"
 
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 func responsesRequest(request inference.GenerationRequest) (map[string]any, error) {
@@ -46,7 +46,7 @@ func responsesRequest(request inference.GenerationRequest) (map[string]any, erro
 				parts = append(parts, wire)
 			case "image":
 				wire := map[string]any{"type": "input_image"}
-				if part.Reference == nil {
+				if !part.Reference.Present() {
 					wire["image_url"] = "data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Data)
 				} else if part.Reference.Kind == "url" {
 					wire["image_url"] = part.Reference.URI
@@ -60,7 +60,7 @@ func responsesRequest(request inference.GenerationRequest) (map[string]any, erro
 					filename += extensions[0]
 				}
 				wire := map[string]any{"type": "input_file"}
-				if part.Reference == nil {
+				if !part.Reference.Present() {
 					wire["filename"] = filename
 					wire["file_data"] = "data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Data)
 				} else if part.Reference.Kind == "url" {
@@ -223,10 +223,10 @@ func (c *Client) streamResponses(ctx context.Context, request inference.Generati
 			return emit(inference.GenerationEvent{Kind: "text.delta", Text: event.Delta})
 		case "response.output_item.added":
 			if event.Item.Type == "function_call" {
-				return emit(inference.GenerationEvent{Kind: "tool.delta", Index: event.Index, CallID: event.Item.CallID, ToolName: event.Item.Name})
+				return emit(inference.GenerationEvent{Kind: "tool.delta", Index: int64(event.Index), CallID: event.Item.CallID, ToolName: event.Item.Name})
 			}
 		case "response.function_call_arguments.delta":
-			return emit(inference.GenerationEvent{Kind: "tool.delta", Index: event.Index, ArgumentsDelta: event.Delta})
+			return emit(inference.GenerationEvent{Kind: "tool.delta", Index: int64(event.Index), ArgumentsDelta: event.Delta})
 		case "response.completed", "response.incomplete":
 			var err error
 			result, err = decodeResponses(event.Response, request.Model)

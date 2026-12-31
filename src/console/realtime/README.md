@@ -1,7 +1,7 @@
 # Optional realtime adapter
 
-This package implements ext's `res/int/realtime.Session` (and `AudioControl`) using the Realtime WebSocket
-API dialect. `Open` requires a host-selected WebSocket URL and model ID; voice,
+This package is a duplex model session over the Realtime WebSocket API dialect.
+Its events are those of ext's `intelligence.realtime/v1` (`realtimewire`). `Open` requires a host-selected WebSocket URL and model ID; voice,
 instructions, tools, credential resolver, and dialer are supplied explicitly.
 It contains no built-in endpoint/model catalog or device integration.
 
@@ -31,5 +31,3 @@ Events retain their native type/raw data while exposing normalized text, audio,
 transcript, proposal and response lifecycle fields. `ClearInputAudio` clears
 uncommitted input; `TruncateAudio` explicitly supplies the item/content index
 and milliseconds actually played. Neither follows an interruption automatically.
-The neutral `RealtimeState.Apply` reducer stores only lifecycle state and owns
-no microphone, player, tool registry or transcript persistence.

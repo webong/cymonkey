@@ -8,7 +8,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 // Embed supports explicit OpenAI-compatible, Cohere and Voyage API roots.
@@ -95,7 +95,7 @@ func (c *Client) Embed(ctx context.Context, r inference.EmbeddingRequest) (infer
 	}
 	if c.config.Protocol == Cohere {
 		for index, vector := range wire.Embeddings.Float {
-			result.Embeddings = append(result.Embeddings, inference.Embedding{Index: index, Vector: vector})
+			result.Embeddings = append(result.Embeddings, inference.Embedding{Index: int64(index), Vector: vector})
 		}
 		result.Usage.Input = wire.Meta.Billed.Input
 		result.Usage.Total = result.Usage.Input
@@ -112,7 +112,7 @@ func (c *Client) Embed(ctx context.Context, r inference.EmbeddingRequest) (infer
 			vectors[entry.Index] = entry.Embedding
 		}
 		for index, vector := range vectors {
-			result.Embeddings = append(result.Embeddings, inference.Embedding{Index: index, Vector: vector})
+			result.Embeddings = append(result.Embeddings, inference.Embedding{Index: int64(index), Vector: vector})
 		}
 	}
 	return result, console.ValidateEmbeddings(result, r)

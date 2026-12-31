@@ -64,7 +64,7 @@ The `res/` paths below are upstream ext module paths, not Cymonkey's own
 
 | Retired module | Replacement | Cymonkey consumers |
 | --- | --- | --- |
-| `ext/res/int` and companion `ext/pkg/ext-go/inference` | [`ext/src/ctn` 0.2.0](https://github.com/webong/ext/tree/src/ctn/v0.2.0/src/ctn) | Console inference, realtime, and the CTN model guest client. |
+| `ext/res/int` and companion `ext/pkg/ext-go/inference` | None | Cymonkey owns its types and clients, generated from ext's contracts: `src/console/inference`, `src/console/realtime/realtimewire` and `pkg/content-onnx/tensor`. |
 | `ext/res/system` | [`ext/src/ctx/system`](https://github.com/webong/ext/tree/e15cb444b9ef7e1d142ae9333bb558f64aa1973a/src/ctx/system) | Board clipboard/storage and Console media. |
 | `ext/res/web/host` | [`ext/src/ctx/web`](https://github.com/webong/ext/tree/e15cb444b9ef7e1d142ae9333bb558f64aa1973a/src/ctx/web) | Bookmarklets and reviewed userscripts. The browser management and cookie wire is Cymonkey's own (`src/internal/browsermanage/browserwire`), tested against ext's fixtures. |
 

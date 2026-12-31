@@ -25,8 +25,8 @@ import (
 	"cymonkey/src/console/capture"
 	endpointmodels "cymonkey/src/console/generation"
 	"cymonkey/src/console/httpapi"
+	"cymonkey/src/console/inference"
 	"cymonkey/src/console/mcp"
-	"github.com/webong/ext/src/ctn/contract/inference"
 	"jangolova/displaykit/contract"
 	"jangolova/displaykit/ui"
 )

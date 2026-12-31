@@ -4,7 +4,5 @@ github.com/webong/ext/pkg/ext-go/cengine v0.6.0 h1:3TFq8qR8EVsCsQ5p2Jcqe9fUFtCPT
 github.com/webong/ext/pkg/ext-go/cengine v0.6.0/go.mod h1:UzDFcIojI08PlXVu+YURxsB6FnXTBiGuM3/iaM6FmEE=
 github.com/webong/ext/pkg/ext-go/engine v0.9.0 h1:Is8PiN07cwwyyMOthwfsxO92kSmR5cCIntpexLdYLSA=
 github.com/webong/ext/pkg/ext-go/engine v0.9.0/go.mod h1:nm++Jd/5xiYieZhffwE00zQuSerYE7MWobugYpouNns=
-github.com/webong/ext/src/ctn v0.2.0 h1:kOQnzee4IWngtE5u/xPHepGB44b8hzN6kwYrxrV4CYQ=
-github.com/webong/ext/src/ctn v0.2.0/go.mod h1:cqFgOAvDMTo+R+oSFg4yhdLikH1r3C9Dn4V+votIvhU=
 github.com/yalue/onnxruntime_go v1.35.0 h1:IEIqLmh1r2LfN4U4hksRPh0711t3d4a5FQi95TzRQ4I=
 github.com/yalue/onnxruntime_go v1.35.0/go.mod h1:b4X26A8pekNb1ACJ58wAXgNKeUCGEAQ9dmACut9Sm/4=
