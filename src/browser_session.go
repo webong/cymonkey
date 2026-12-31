@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	"cymonkey/src/internal/browsermanage"
+	"cymonkey/src/internal/browsermanage/browserwire"
 	"cymonkey/src/internal/engineprovider"
-	"github.com/webong/ext/src/ctx/web/contract"
 )
 
 // browserSessionRequest is the Cymonkey-specific shortcut for the generic
@@ -154,11 +154,11 @@ func sessionEndpoint(ctx context.Context, target browserTarget) (string, string,
 		if err != nil {
 			return "", "", err
 		}
-		var found contract.EndpointResult
+		var found browserwire.EndpointResult
 		if err := browsermanage.Result(response, &found); err != nil {
 			return "", "", errors.New("the adapter returned an unreadable endpoint")
 		}
-		if err := contract.ValidateEndpoint(found); err != nil {
+		if err := browserwire.ValidateEndpoint(found); err != nil {
 			return "", "", err
 		}
 		return browserEndpointProtocol(found.Protocol), found.Endpoint, nil
@@ -167,7 +167,7 @@ func sessionEndpoint(ctx context.Context, target browserTarget) (string, string,
 	if err != nil {
 		return "", "", err
 	}
-	var pages []contract.SessionTarget
+	var pages []browserwire.SessionTarget
 	if err := browsermanage.Result(response, &pages); err != nil {
 		return "", "", err
 	}
