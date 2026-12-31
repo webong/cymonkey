@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"cymonkey/src/console/inference"
+	"cymonkey/src/console/realtime/realtimewire"
 	"github.com/gorilla/websocket"
-	"github.com/webong/ext/src/ctn/contract/inference"
-	"github.com/webong/ext/src/ctn/contract/realtime"
 )
 
 type Config struct {
@@ -41,7 +41,7 @@ func Open(ctx context.Context, config Config) (*Session, error) {
 	if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" || u.User != nil || u.Fragment != "" || config.Model == "" {
 		return nil, errors.New("realtime needs an explicit WebSocket endpoint and model")
 	}
-	probe := inference.GenerationRequest{Model: config.Model, Messages: []inference.Message{inference.Message{Role: inference.RoleUser, Parts: []inference.Part{{Kind: inference.PartKindText, Text: "validate"}}}}, Tools: config.Tools}
+	probe := inference.GenerationRequest{Model: config.Model, Messages: []inference.Message{{Role: inference.RoleUser, Parts: []inference.Part{{Kind: inference.PartKindText, Text: "validate"}}}}, Tools: config.Tools}
 	if err := probe.Validate(); err != nil {
 		return nil, err
 	}
@@ -135,24 +135,24 @@ func (s *Session) SendToolResult(ctx context.Context, id string, output []byte) 
 	}
 	return s.send(ctx, map[string]any{"type": "conversation.item.create", "item": map[string]any{"type": "function_call_output", "call_id": id, "output": string(output)}})
 }
-func (s *Session) Receive(ctx context.Context) (realtime.Event, error) {
+func (s *Session) Receive(ctx context.Context) (realtimewire.Event, error) {
 	s.readMu.Lock()
 	defer s.readMu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return realtime.Event{}, err
+		return realtimewire.Event{}, err
 	}
 	deadline, _ := ctx.Deadline()
 	if err := s.conn.SetReadDeadline(deadline); err != nil {
-		return realtime.Event{}, err
+		return realtimewire.Event{}, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = s.Close() })
 	defer stop()
 	_, raw, err := s.conn.ReadMessage()
 	if err != nil {
 		if ctx.Err() != nil {
-			return realtime.Event{}, ctx.Err()
+			return realtimewire.Event{}, ctx.Err()
 		}
-		return realtime.Event{}, err
+		return realtimewire.Event{}, err
 	}
 	var wire struct {
 		Type       string `json:"type"`
@@ -175,9 +175,9 @@ func (s *Session) Receive(ctx context.Context) (realtime.Event, error) {
 		} `json:"response"`
 	}
 	if err = json.Unmarshal(raw, &wire); err != nil {
-		return realtime.Event{}, err
+		return realtimewire.Event{}, err
 	}
-	event := realtime.Event{Kind: wire.Type, NativeType: wire.Type, ID: wire.ID, ItemID: wire.ItemID, ResponseID: wire.ResponseID, OccurredAt: time.Now().UTC(), Raw: raw}
+	event := realtimewire.Event{Kind: wire.Type, NativeType: wire.Type, ID: wire.ID, ItemID: wire.ItemID, ResponseID: wire.ResponseID, OccurredAt: time.Now().UTC().Format(time.RFC3339Nano), Raw: raw}
 	switch wire.Type {
 	case "session.created", "session.updated":
 		event.Kind = "session.ready"
@@ -192,7 +192,7 @@ func (s *Session) Receive(ctx context.Context) (realtime.Event, error) {
 		if wire.Response.Status == "cancelled" {
 			event.Kind = "response.interrupted"
 		}
-		event.Usage = &inference.TokenUsage{Input: wire.Response.Usage.Input, Output: wire.Response.Usage.Output, Total: wire.Response.Usage.Total}
+		event.Usage = realtimewire.TokenUsage{Input: wire.Response.Usage.Input, Output: wire.Response.Usage.Output, Total: wire.Response.Usage.Total}
 	case "input_audio_buffer.committed":
 		event.Kind = "audio.committed"
 	case "conversation.item.input_audio_transcription.completed":
@@ -211,23 +211,21 @@ func (s *Session) Receive(ctx context.Context) (realtime.Event, error) {
 		event.Kind = "audio.delta"
 		event.Audio, err = base64.StdEncoding.DecodeString(wire.Delta)
 		if err != nil || len(event.Audio)%2 != 0 {
-			return realtime.Event{}, errors.New("invalid realtime PCM16 audio delta")
+			return realtimewire.Event{}, errors.New("invalid realtime PCM16 audio delta")
 		}
 	case "response.function_call_arguments.done":
 		event.Kind = "tool.completed"
 		var args map[string]json.RawMessage
 		if wire.CallID == "" || wire.Name == "" || json.Unmarshal([]byte(wire.Arguments), &args) != nil || args == nil {
-			return realtime.Event{}, errors.New("invalid realtime tool proposal")
+			return realtimewire.Event{}, errors.New("invalid realtime tool proposal")
 		}
-		event.Call = &inference.ToolCall{ID: wire.CallID, Name: wire.Name, Arguments: json.RawMessage(wire.Arguments)}
+		event.Call = realtimewire.ToolCall{ID: wire.CallID, Name: wire.Name, Arguments: json.RawMessage(wire.Arguments)}
 	case "error":
 		return event, errors.New("realtime provider returned an error event")
 	}
 	return event, nil
 }
 func (s *Session) Close() error { s.once.Do(func() { s.closeErr = s.conn.Close() }); return s.closeErr }
-
-var _ realtime.Session = (*Session)(nil)
 
 func (s *Session) ClearInputAudio(ctx context.Context) error {
 	return s.send(ctx, map[string]any{"type": "input_audio_buffer.clear"})
@@ -238,5 +236,3 @@ func (s *Session) TruncateAudio(ctx context.Context, itemID string, contentIndex
 	}
 	return s.send(ctx, map[string]any{"type": "conversation.item.truncate", "item_id": itemID, "content_index": contentIndex, "audio_end_ms": audioMilliseconds})
 }
-
-var _ realtime.AudioControl = (*Session)(nil)

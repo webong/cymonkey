@@ -68,9 +68,9 @@ graph. It does not load `.mlmodel`, `.mlpackage`, or `.mlmodelc` artifacts.
 
 ## Ext tensor provider
 
-Install a compatible sealed `model.tensor/v1` provider for ONNX Runtime.
+Install a compatible sealed `ext.intelligence.tensor/v1` provider for ONNX Runtime.
 Use the package ID and reviewed directory digest reported by
-`ext ctn model provider list`. Set `packageRoot` to the absolute path of the
+`ctn model provider list`. Set `packageRoot` to the absolute path of the
 Ext package store that contains the installed provider.
 
 ```yaml

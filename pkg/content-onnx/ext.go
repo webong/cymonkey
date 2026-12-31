@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,12 +12,11 @@ import (
 	"path/filepath"
 	"slices"
 
+	"cymonkey-content-plugin-onnx/tensor"
 	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host"
 	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 	"github.com/webong/ext/pkg/ext-go/cengine/pledge/storelayout"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin"
-	model "github.com/webong/ext/src/ctn/contract/model"
-	bridge "github.com/webong/ext/src/ctn/model"
 	"jangolova/contentkit"
 )
 
@@ -44,7 +45,7 @@ func (c extProviderConfig) validate() error {
 func boundedTensorShape(shape []int) bool {
 	count := 1
 	for _, dim := range shape {
-		if dim < 1 || dim > bridge.MaxWireTensorBytes/4/count {
+		if dim < 1 || dim > tensor.MaxBytes/4/count {
 			return false
 		}
 		count *= dim
@@ -54,7 +55,6 @@ func boundedTensorShape(shape []int) bool {
 
 type extTensorSession struct {
 	process     *host.Process
-	client      *bridge.Client
 	modelRoot   string
 	inputShape  []int
 	outputShape []int
@@ -83,7 +83,7 @@ func startExtEngine(ctx context.Context, config engineConfig) (*onnxEngine, erro
 		return nil, err
 	}
 	resolve := func() (store.Entrypoint, error) {
-		return packages.ResolveEntrypoint(selected.PackageID, bridge.ContractName, bridge.ContractVersion, bridge.Protocol, selected.PackageDigest)
+		return packages.ResolveEntrypoint(selected.PackageID, tensor.ContractName, tensor.ContractVersion, tensor.ContractName+"/"+tensor.ContractVersion, selected.PackageDigest)
 	}
 	entry, err := resolve()
 	if err != nil {
@@ -117,7 +117,7 @@ func startExtEngine(ctx context.Context, config engineConfig) (*onnxEngine, erro
 		return nil, errors.Join(fmt.Errorf("open Ext model provider: %w", err), os.RemoveAll(root))
 	}
 	engine.ext = &extTensorSession{
-		process: proc, client: bridge.NewProcessClient(proc), modelRoot: root,
+		process: proc, modelRoot: root,
 		inputShape: selected.InputShape, outputShape: selected.OutputShape,
 	}
 	return engine, nil
@@ -128,46 +128,59 @@ func authorizeModel(root string) func(context.Context, plugin.Request) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if request.Contract != bridge.ContractRef || request.Operation != "infer" {
+		if request.Contract != tensor.Contract || request.Operation != tensor.OperationInfer {
 			return fmt.Errorf("%w: only Ext model inference is authorized", plugin.ErrDenied)
 		}
-		var scope struct{ Root, Reference string }
-		if err := json.Unmarshal(request.Payload, &scope); err != nil || scope.Root != root || scope.Reference != extModelReference {
+		var envelope tensor.RequestEnvelope[tensor.InferRequest]
+		if err := plugin.Decode(request.Payload, &envelope); err != nil {
+			return fmt.Errorf("%w: %w", plugin.ErrDenied, err)
+		}
+		if scope, err := envelope.Open(tensor.OperationInfer); err != nil || scope.Root != root || scope.Reference != extModelReference {
 			return fmt.Errorf("%w: Ext inference must use the approved model", plugin.ErrDenied)
 		}
 		return nil
 	}
 }
 
+// stageExtModel writes the approved model into root as ext's model store lays
+// it out: a content.model/v1 manifest beside the artifact it names. The
+// provider checks the digest again before it loads the model.
 func stageExtModel(ctx context.Context, root string, config engineConfig) (err error) {
-	models, err := model.OpenStore(root)
+	const artifact = "model.onnx"
+	directory := filepath.Join(root, extModelProvider, extModelName, extModelVersion)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return err
+	}
+	source, err := os.Open(config.modelPath)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, models.Close()) }()
-	const artifactName = "model.onnx"
-	_, err = models.Install(ctx, model.Manifest{
-		APIVersion: model.ManifestAPIVersion,
-		Provider:   extModelProvider, Name: extModelName, Version: extModelVersion,
-		Capabilities: []string{contentkit.CapabilityObjectDetect},
-		Artifacts:    []model.Artifact{{Role: "model", File: artifactName, SHA256: config.modelSHA256}},
-	}, map[string]model.ArtifactSource{artifactName: onnxArtifactSource(config.modelPath)})
+	defer source.Close()
+	staged, err := os.OpenFile(filepath.Join(directory, artifact), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return fmt.Errorf("stage verified YOLO artifact for Ext: %w", err)
+		return err
 	}
-	return nil
+	digest := sha256.New()
+	_, err = io.Copy(io.MultiWriter(staged, digest), source)
+	if err := errors.Join(err, staged.Close(), ctx.Err()); err != nil {
+		return fmt.Errorf("stage YOLO artifact for Ext: %w", err)
+	}
+	if hex.EncodeToString(digest.Sum(nil)) != config.modelSHA256 {
+		return errModelDigest
+	}
+	manifest, err := json.Marshal(map[string]any{
+		"apiVersion": contentkit.ModelManifestAPIVersion, "provider": extModelProvider, "name": extModelName, "version": extModelVersion,
+		"capabilities": []string{contentkit.CapabilityObjectDetect},
+		"artifacts":    []map[string]string{{"role": "model", "file": artifact, "sha256": config.modelSHA256}},
+	})
+	if err != nil {
+		return err
+	}
+	// Without a manifest the model is not installed, so it is written last.
+	return os.WriteFile(filepath.Join(directory, "manifest.json"), manifest, 0o600)
 }
 
-type onnxArtifactSource string
-
-func (p onnxArtifactSource) Size() int64 { return -1 }
-
-func (p onnxArtifactSource) Open(ctx context.Context) (io.ReadCloser, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return os.Open(string(p))
-}
+var errModelDigest = errors.New("the YOLO artifact is not the one that was approved")
 
 func inspectExtModel(ctx context.Context, config engineConfig) (err error) {
 	engine, err := startExtEngine(ctx, config)
@@ -180,12 +193,12 @@ func inspectExtModel(ctx context.Context, config engineConfig) (err error) {
 }
 
 func (s *extTensorSession) infer(ctx context.Context, values []float32) ([]float32, error) {
-	input, err := model.FromFloat32(s.inputShape, values)
+	input, err := tensor.FromFloat32(s.inputShape, values)
 	if err != nil {
 		return nil, fmt.Errorf("build Ext input tensor: %w", err)
 	}
-	response, err := s.client.Infer(ctx, bridge.InferRequest{
-		Root: s.modelRoot, Reference: extModelReference, Inputs: []model.Tensor{input},
+	response, err := tensor.Infer(ctx, s.process, tensor.InferRequest{
+		Root: s.modelRoot, Reference: extModelReference, Inputs: []tensor.Tensor{input},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("run Ext model inference: %w", err)
@@ -194,8 +207,8 @@ func (s *extTensorSession) infer(ctx context.Context, values []float32) ([]float
 		return nil, fmt.Errorf("Ext model returned %d tensors, want one YOLO output", len(response.Outputs))
 	}
 	output := response.Outputs[0]
-	if output.Format != "float32" || !slices.Equal(output.Shape, s.outputShape) {
-		return nil, fmt.Errorf("Ext model returned %s shape %v, want float32 %v", output.Format, output.Shape, s.outputShape)
+	if !slices.Equal(output.Shape, s.outputShape) {
+		return nil, fmt.Errorf("Ext model returned shape %v, want %v", output.Shape, s.outputShape)
 	}
 	return output.Float32(), nil
 }

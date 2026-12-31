@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"cymonkey/src/console"
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 type lookupInput struct {

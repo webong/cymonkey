@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 type Protocol string

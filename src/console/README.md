@@ -10,9 +10,9 @@ autonomous loop, persist conversations, retry calls, or decide whether a call
 is approved. The host owns those choices.
 
 
-Model types are ext's `res/int/inference` and `res/int/realtime` contracts.
-`modelguest` runs an installed ext model adapter as a guest and exposes its
-generation and embeddings through those contracts (see the `adapter` field in
+Model types are the `inference` package, generated from ext's
+`ext.intelligence.inference/v1` contract. `modelguest` runs an installed ext model
+adapter as a guest and exposes its operations through that package (see the `adapter` field in
 [the Console guide](../../docs/console.md)).
 Model capabilities in configuration use ext's names: `generate`, `stream`,
 `embed`, `transcribe`, `synthesize`, `structuredOutput`, `toolProposal` and

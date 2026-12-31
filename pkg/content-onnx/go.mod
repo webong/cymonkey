@@ -6,10 +6,7 @@ require github.com/yalue/onnxruntime_go v1.35.0
 
 require github.com/webong/ext/pkg/ext-go/engine v0.9.0
 
-require (
-	github.com/webong/ext/pkg/ext-go/cengine v0.6.0
-	github.com/webong/ext/src/ctn v0.2.0
-)
+require github.com/webong/ext/pkg/ext-go/cengine v0.6.0
 
 require jangolova v0.0.0
 

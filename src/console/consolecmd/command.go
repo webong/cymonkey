@@ -25,8 +25,8 @@ import (
 	"cymonkey/src/console/capture"
 	endpointmodels "cymonkey/src/console/generation"
 	"cymonkey/src/console/httpapi"
+	"cymonkey/src/console/inference"
 	"cymonkey/src/console/mcp"
-	"github.com/webong/ext/src/ctn/contract/inference"
 	"jangolova/displaykit/contract"
 	"jangolova/displaykit/ui"
 )
@@ -56,7 +56,7 @@ type consoleModel struct {
 	Capabilities       []string                `json:"capabilities"`
 	Options            json.RawMessage         `json:"options,omitempty"`
 	EmbeddingInputType string                  `json:"embeddingInputType,omitempty"`
-	// Adapter names an installed ext model adapter (an inference.provider/v1
+	// Adapter names an installed ext model adapter (an ext.intelligence.inference/v1
 	// package) that serves this model as a guest. BaseURL is its endpoint and
 	// APIKeyEnvironment names its key; Protocol must be empty.
 	Adapter string `json:"adapter,omitempty"`

@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 func (c *Client) encode(request inference.GenerationRequest, stream bool) ([]byte, string, error) {
@@ -103,7 +103,7 @@ func openAIRequest(request inference.GenerationRequest) (map[string]any, error) 
 					parts = append(parts, map[string]any{"type": "text", "text": part.Text})
 				case "image":
 					uri := "data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Data)
-					if part.Reference != nil {
+					if part.Reference.Present() {
 						if part.Reference.Kind != "url" {
 							return nil, unsupported("chat image file reference")
 						}
@@ -111,7 +111,7 @@ func openAIRequest(request inference.GenerationRequest) (map[string]any, error) 
 					}
 					parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": uri}})
 				case "audio":
-					if part.Reference != nil {
+					if part.Reference.Present() {
 						return nil, unsupported("chat audio references")
 					}
 					format := ""
@@ -205,7 +205,7 @@ func anthropicRequest(request inference.GenerationRequest) (map[string]any, erro
 					blocks = append(blocks, part.ProviderData)
 				case "image":
 					source := map[string]any{"type": "base64", "media_type": part.MediaType, "data": base64.StdEncoding.EncodeToString(part.Data)}
-					if part.Reference != nil {
+					if part.Reference.Present() {
 						if part.Reference.Kind != "url" {
 							return nil, unsupported("Anthropic image file reference")
 						}
@@ -217,7 +217,7 @@ func anthropicRequest(request inference.GenerationRequest) (map[string]any, erro
 						return nil, unsupported("Anthropic file format")
 					}
 					source := map[string]any{"type": "base64", "media_type": part.MediaType, "data": base64.StdEncoding.EncodeToString(part.Data)}
-					if part.Reference != nil {
+					if part.Reference.Present() {
 						if part.Reference.Kind != "url" {
 							return nil, unsupported("Anthropic document file reference")
 						}
@@ -304,7 +304,7 @@ func geminiRequest(request inference.GenerationRequest) (map[string]any, error) 
 					if part.Kind == "refusal" {
 						return nil, unsupported("Gemini refusal replay")
 					}
-					if part.Reference != nil {
+					if part.Reference.Present() {
 						wire["fileData"] = map[string]any{"mimeType": part.MediaType, "fileUri": part.Reference.URI}
 					} else {
 						wire["inlineData"] = map[string]any{"mimeType": part.MediaType, "data": base64.StdEncoding.EncodeToString(part.Data)}

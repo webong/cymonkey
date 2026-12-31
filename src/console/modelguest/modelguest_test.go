@@ -3,81 +3,22 @@ package modelguest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"cymonkey/src/console/inference"
 	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/src/ctn/contract/inference"
-	ginference "github.com/webong/ext/src/ctn/inference"
+	"jangolova/contentkit"
 )
 
 const fixtureEndpoint = "http://127.0.0.1:1/v1"
-
-func TestMain(m *testing.M) {
-	if len(os.Args) == 2 && os.Args[1] == "run" {
-		if os.Getenv("EXT_ADAPTER_VALUE_endpoint") != fixtureEndpoint || os.Getenv("EXT_ADAPTER_VALUE_api_key") != "guest-key" {
-			os.Exit(2)
-		}
-		if err := ginference.ServeCurrentExecutable(context.Background(), "fixture", "1.0.0", fixtureProvider{}, authorize); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
-		return
-	}
-	os.Exit(m.Run())
-}
-
-type fixtureProvider struct{}
-
-func (fixtureProvider) Info(context.Context) (inference.ProviderInfo, error) {
-	return inference.ProviderInfo{ID: "fixture", Capabilities: []inference.Capability{
-		inference.CapabilityGenerate, inference.CapabilityStream, inference.CapabilityEmbed,
-		inference.CapabilityTranscribe, inference.CapabilitySynthesize,
-	}}, nil
-}
-
-func (fixtureProvider) Close() error { return nil }
-
-func (fixtureProvider) Generate(_ context.Context, request inference.GenerationRequest) (inference.GenerationResponse, error) {
-	response := inference.GenerationResponse{
-		Model: request.Model, StopReason: inference.FinishReasonStop,
-		Message: inference.Message{Role: inference.RoleAssistant, Parts: []inference.Part{{Kind: inference.PartKindText, Text: "note a"}}},
-		Usage:   inference.TokenUsage{Input: 3, Output: 2, Total: 5},
-	}
-	return response, nil
-}
-
-func (p fixtureProvider) Stream(ctx context.Context, request inference.GenerationRequest, sink inference.EventSink) (inference.GenerationResponse, error) {
-	for _, event := range []inference.GenerationEvent{{Kind: inference.EventKindStarted}, {Kind: inference.EventKindTextDelta, Text: "note "}, {Kind: inference.EventKindTextDelta, Text: "a"}} {
-		if err := sink.Emit(ctx, event); err != nil {
-			return inference.GenerationResponse{}, err
-		}
-	}
-	return p.Generate(ctx, request)
-}
-
-func (fixtureProvider) Transcribe(_ context.Context, request inference.TranscriptionRequest) (inference.TranscriptionResponse, error) {
-	return inference.TranscriptionResponse{Text: fmt.Sprintf("heard %d bytes", len(request.Audio))}, nil
-}
-
-// fixtureAudio is larger than one guest chunk, so it arrives in several.
-var fixtureAudio = bytes.Repeat([]byte("ID3-audio-"), 20000)
-
-func (fixtureProvider) Synthesize(context.Context, inference.SpeechRequest) (inference.SpeechStream, error) {
-	return io.NopCloser(bytes.NewReader(fixtureAudio)), nil
-}
-
-func (fixtureProvider) Embed(_ context.Context, request inference.EmbeddingRequest) (inference.EmbeddingResponse, error) {
-	return inference.EmbeddingResponse{Model: request.Model, Embeddings: []inference.Embedding{
-		{Index: 0, Vector: []float64{0.1, 0.2}}, {Index: 1, Vector: []float64{0.3, 0.4}},
-	}}, nil
-}
 
 func installFixture(t *testing.T) store.Installed {
 	t.Helper()
@@ -85,11 +26,17 @@ func installFixture(t *testing.T) store.Installed {
 	if err != nil {
 		t.Fatal(err)
 	}
+	registry, err := fixtureRegistry(plugin.Identity{ID: "fixture", Version: "1.0.0", Revision: strings.Repeat("0", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor := registry.Descriptor()
+	descriptor.Identity.Revision = "" // sealing sets it to the executable's digest
 	work := t.TempDir()
 	packageDir := filepath.Join(work, "package")
 	if _, err := store.SealExecutable(store.ExecutablePackage{
-		Descriptor: ginference.Descriptor(plugin.Identity{ID: "fixture", Version: "1.0.0"}),
-		Protocol:   ginference.ContractName + "/" + ginference.ContractVersion,
+		Descriptor: descriptor,
+		Protocol:   inference.ContractName + "/" + inference.ContractVersion,
 		Binary:     binary, OutputDir: packageDir,
 	}); err != nil {
 		t.Fatalf("package guest: %v", err)
@@ -109,7 +56,7 @@ func testMessages() []inference.Message {
 	return []inference.Message{{Role: inference.RoleUser, Parts: []inference.Part{{Kind: inference.PartKindText, Text: "find a"}}}}
 }
 
-func TestCTNGuestGeneratesAndEmbeds(t *testing.T) {
+func TestGuestGeneratesAndEmbeds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	provider, err := Open(ctx, installFixture(t), Values{Endpoint: fixtureEndpoint, APIKey: "guest-key"})
@@ -143,7 +90,7 @@ func TestOpenRefusesPackagesAndValuesOutsideTheContract(t *testing.T) {
 	other := installed
 	other.Manifest.Descriptor.Contracts = nil
 	if _, err := Open(ctx, other, Values{Endpoint: fixtureEndpoint, APIKey: "k"}); err == nil {
-		t.Fatal("a package without inference.provider/v1 must be refused")
+		t.Fatal("a package without ext.intelligence.inference/v1 must be refused")
 	}
 }
 
@@ -161,7 +108,7 @@ func openFixture(t *testing.T, ctx context.Context) *Provider {
 	return provider
 }
 
-func TestCTNGuestStreamsTranscribesAndSynthesizes(t *testing.T) {
+func TestGuestStreamsTranscribesAndSynthesizes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	provider := openFixture(t, ctx)
@@ -174,14 +121,14 @@ func TestCTNGuestStreamsTranscribesAndSynthesizes(t *testing.T) {
 	var kinds []string
 	var text string
 	response, err := provider.Stream(ctx, inference.GenerationRequest{Model: "m1", Messages: testMessages()}, inference.SinkFunc(func(_ context.Context, event inference.GenerationEvent) error {
-		kinds = append(kinds, event.Kind)
+		kinds = append(kinds, string(event.Kind))
 		text += event.Text
 		return nil
 	}))
 	if err != nil || response.Validate() != nil || response.Text() != "note a" || response.Usage.Total != 5 {
 		t.Fatalf("stream through guest: %+v; %v", response, err)
 	}
-	if text != "note a" || len(kinds) != 3 || kinds[0] != inference.EventKindStarted {
+	if text != "note a" || len(kinds) != 3 || kinds[0] != string(inference.EventKindStarted) {
 		t.Fatalf("streamed events %v, text %q: the completed event must not reach the sink", kinds, text)
 	}
 
@@ -225,5 +172,64 @@ func TestSpeechCloseBeforeTheEndStopsTheGuestStream(t *testing.T) {
 	// The guest stays usable after a stream is abandoned.
 	if _, err := provider.Generate(ctx, inference.GenerationRequest{Model: "m1", Messages: testMessages()}); err != nil {
 		t.Fatalf("generate after closing a stream: %v", err)
+	}
+}
+
+func TestStreamThatDoesNotEndWithOneResponseIsRefused(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	provider := openFixture(t, ctx)
+	ignore := inference.SinkFunc(func(context.Context, inference.GenerationEvent) error { return nil })
+	for _, model := range []string{"no-completed", "empty-completed", "event-after-completed"} {
+		if _, err := provider.Stream(ctx, inference.GenerationRequest{Model: model, Messages: testMessages()}, ignore); !errors.Is(err, inference.ErrInvalidResponse) {
+			t.Errorf("%s: %v", model, err)
+		}
+	}
+	if _, err := provider.Stream(ctx, inference.GenerationRequest{Model: "fails", Messages: testMessages()}, ignore); contentkit.ClassifyModelError(err) != contentkit.ErrorRateLimit {
+		t.Errorf("a stream that fails: %v", err)
+	}
+}
+
+func TestAdapterErrorsKeepTheirKind(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	provider := openFixture(t, ctx)
+	for code, want := range map[string]contentkit.ErrorKind{
+		inference.CodeAuthentication:    contentkit.ErrorAuthentication,
+		inference.CodeAuthorization:     contentkit.ErrorAuthentication,
+		inference.CodeRateLimit:         contentkit.ErrorRateLimit,
+		inference.CodeTimeout:           contentkit.ErrorDeadline,
+		inference.CodeCanceled:          contentkit.ErrorCanceled,
+		inference.CodeUnavailable:       contentkit.ErrorUnavailable,
+		inference.CodeUnsupported:       contentkit.ErrorUnsupported,
+		inference.CodeInvalidRequest:    contentkit.ErrorInvalidInput,
+		inference.CodeInvalidResponse:   contentkit.ErrorInvalidResponse,
+		inference.CodeResourceExhausted: contentkit.ErrorUnavailable,
+		inference.CodeIncompatibleModel: contentkit.ErrorInvalidInput,
+		inference.CodeTransientNative:   contentkit.ErrorUnavailable,
+		"operation_failed":              contentkit.ErrorTransport,
+	} {
+		_, err := provider.Generate(ctx, inference.GenerationRequest{Model: "fail:" + code, Messages: testMessages()})
+		var remote *plugin.RemoteError
+		if kind := contentkit.ClassifyModelError(err); kind != want || !errors.As(err, &remote) || remote.Code != code {
+			t.Errorf("%s: kind %q, want %q; %v", code, kind, want, err)
+		}
+	}
+}
+
+func TestEveryContractErrorHasAKind(t *testing.T) {
+	data, err := os.ReadFile("../inference/testdata/v1/contract.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract struct{ Errors []string }
+	if err := json.Unmarshal(data, &contract); err != nil || len(contract.Errors) == 0 {
+		t.Fatalf("%v, %d codes", err, len(contract.Errors))
+	}
+	for _, code := range contract.Errors {
+		var failure *contentkit.ModelError
+		if err := modelError("generate", &plugin.RemoteError{Code: code}); !errors.As(err, &failure) {
+			t.Errorf("%s has no kind", code)
+		}
 	}
 }

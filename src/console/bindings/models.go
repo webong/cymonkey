@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"cymonkey/src/console"
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 // GenerationInput contains the inputs a caller may choose for a bound model
@@ -28,7 +28,7 @@ func Generate(definition console.Definition, generator inference.Generator, mode
 	}
 	return console.NewJSONTool(definition, func(ctx context.Context, input GenerationInput) (inference.GenerationResponse, error) {
 		request := inference.GenerationRequest{
-			Model: model, Messages: input.Messages, MaxOutputTokens: input.MaxOutputTokens,
+			Model: model, Messages: input.Messages, MaxOutputTokens: int64(input.MaxOutputTokens),
 			Temperature: input.Temperature, OutputSchema: input.OutputSchema,
 		}
 		if err := request.Validate(); err != nil {

@@ -11,7 +11,7 @@ import (
 	"net/http"
 
 	"cymonkey/src/console"
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 const APIVersion = "cymonkey.console/v1alpha1"

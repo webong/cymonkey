@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 
 	"cymonkey/src/console/bindings"
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 )
 
 // The CLI host, rather than Console, chooses an existing artifact directory.

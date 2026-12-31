@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"cymonkey/src/console"
-	"github.com/webong/ext/src/ctn/contract/inference"
+	"cymonkey/src/console/inference"
 	"jangolova/displaykit/ui"
 )
 
