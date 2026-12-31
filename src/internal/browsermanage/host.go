@@ -15,7 +15,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/adapter"
+	"cymonkey/src/internal/adapterhost"
 	"github.com/webong/ext/src/ctx/web/contract"
 )
 
@@ -27,35 +27,35 @@ const (
 )
 
 // Host runs trusted browser adapters from one adapter store.
-type Host struct{ store *adapter.Store }
+type Host struct{ store *adapterhost.Store }
 
 // New opens the adapter store at home. An empty home selects ext's shared
 // adapter directory, so an adapter trusted once serves every ext consumer.
 func New(home string) *Host {
 	if home == "" {
-		home = adapter.Home()
+		home = adapterhost.Home()
 	}
-	return &Host{store: adapter.NewStore(home)}
+	return &Host{store: adapterhost.NewStore(home)}
 }
 
 // Store exposes the adapter store for install and trust commands.
-func (h *Host) Store() *adapter.Store { return h.store }
+func (h *Host) Store() *adapterhost.Store { return h.store }
 
 // Endpoint is one adapter and the profile selector it understands.
 type Endpoint struct {
-	Adapter *adapter.Adapter
+	Adapter *adapterhost.Adapter
 	Profile string
 }
 
 // Adapters lists installed adapters that declare a management operation, for
 // example "extension.install". An empty operation matches any declaration.
 // Trust is checked when an adapter runs, not when it is listed.
-func (h *Host) Adapters(operation string) ([]*adapter.Adapter, error) {
+func (h *Host) Adapters(operation string) ([]*adapterhost.Adapter, error) {
 	all, err := h.store.List()
 	if err != nil {
 		return nil, err
 	}
-	var matches []*adapter.Adapter
+	var matches []*adapterhost.Adapter
 	for _, candidate := range all {
 		if operation == "" && len(candidate.Manifest.BrowserManagement) > 0 || operation != "" && candidate.HasBrowserManagement(operation) {
 			matches = append(matches, candidate)
@@ -123,7 +123,7 @@ func (h *Host) run(ctx context.Context, endpoint Endpoint, arguments []string, i
 		name := endpoint.Adapter.Manifest.Name
 		return nil, fmt.Errorf("browser adapter %s is not trusted or has changed; review it, then run: cymy adapters trust %s", name, name)
 	}
-	command, err := endpoint.Adapter.CommandContext(ctx, adapter.Invocation{
+	command, err := h.store.CommandContext(ctx, endpoint.Adapter, adapterhost.Invocation{
 		Operation: shareOperation, Selection: endpoint.Profile, Arguments: arguments,
 	})
 	if err != nil {

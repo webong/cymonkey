@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/webong/ext/pkg/ext-go/cengine/plugin/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin/endpoint"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	"jangolova/devicekit"
 	deviceplugin "jangolova/devicekit/plugin"
 )

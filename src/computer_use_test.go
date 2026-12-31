@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"cymonkey/src/internal/adapterhost/adaptertest"
 	"github.com/webong/ext/pkg/ext-go/cengine/ledger"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/adapter"
 )
 
 // Exercise the installer, trust checks, Ledger discovery, and the separate
@@ -53,12 +53,10 @@ cat >> "$COMPUTER_TEST_LOG"
 				}
 			}
 			source := t.TempDir()
-			if err := adapter.WriteKeyValueManifest(source, strings.Join([]string{
-				`api_version = "2.0"`, `name = "codex"`, `runtime = "computer"`, `surfaces = "shell"`,
-				`computer_commands = "codex"`, `executable = "ctx-codex"`, `capabilities = "validate,doctor,run"`,
-			}, "\n")); err != nil {
-				t.Fatal(err)
-			}
+			adaptertest.Write(t, source, adaptertest.Template{
+				Name: "codex", Executable: "ctx-codex", Runtime: "computer",
+				ComputerCommands: []string{"codex"}, Capabilities: []string{"validate", "doctor", "run"},
+			})
 			if err := os.WriteFile(filepath.Join(source, "ctx-codex"), []byte("#!/bin/sh\nshift 2\nexec \"$EXT_ADAPTER_REAL_COMMAND\" \"$@\"\n"), 0700); err != nil {
 				t.Fatal(err)
 			}

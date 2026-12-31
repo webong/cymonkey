@@ -7,7 +7,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 )
 
 // pluginRole is one thing the host needs a package for: the contract the

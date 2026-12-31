@@ -16,10 +16,10 @@ import (
 
 	"cymonkey/src/internal/manifest"
 	"cymonkey/src/internal/orchestrator"
-	"github.com/webong/ext/pkg/ext-go/cengine/plugin/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	authoring "github.com/webong/ext/pkg/ext-go/cengine/pledge/packages"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 	"jangolova/devicekit"
 	"jangolova/displaykit/bridge"
 )
@@ -57,7 +57,7 @@ func TestExecutablePluginsAcrossLibraries(t *testing.T) {
 		if len(contract.Operations) == 0 {
 			contract.Operations = []plugin.Operation{{Name: "noop"}}
 		}
-		m, err := packagekit.ExecutableManifest(item.name, "1.0.0", []plugin.Contract{contract}, filepath.Join(source, "provider"))
+		m, err := authoring.ExecutableManifest(item.name, "1.0.0", []plugin.Contract{contract}, filepath.Join(source, "provider"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -274,7 +274,7 @@ func writeTestPackage(t *testing.T, name string) string {
 	if err := os.WriteFile(executable, []byte("#!/bin/sh\n# "+name+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := packagekit.ExecutableManifest(name, "1.0.0", []plugin.Contract{pluginContract(contentPluginContract)}, executable)
+	manifest, err := authoring.ExecutableManifest(name, "1.0.0", []plugin.Contract{pluginContract(contentPluginContract)}, executable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestStandaloneBoardProviderServesTheInventoryAndKeyboard(t *testing.T) {
 	}
 	executable := filepath.Join(source, "provider")
 	buildGuest(t, executable, "src/board/cmd/provider")
-	pluginManifest, err := packagekit.ExecutableManifest("board", "1.0.0",
+	pluginManifest, err := authoring.ExecutableManifest("board", "1.0.0",
 		[]plugin.Contract{pluginContract(devicePluginContract)}, executable)
 	if err != nil {
 		t.Fatal(err)
@@ -399,7 +399,7 @@ func TestPluginsCheckReportsEachRoleAndWhatIsMissing(t *testing.T) {
 	if err := os.WriteFile(executable, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := packagekit.ExecutableManifest("gateway", "1.0.0", []plugin.Contract{pluginContract(gatewayServiceContract)}, executable)
+	manifest, err := authoring.ExecutableManifest("gateway", "1.0.0", []plugin.Contract{pluginContract(gatewayServiceContract)}, executable)
 	if err != nil {
 		t.Fatal(err)
 	}

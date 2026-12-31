@@ -238,7 +238,6 @@ res/jangolova/contentkit/            content provider host role and contracts
 src/console/                   core guest: tool composition and the content engine
 src/adapters/browserautomation/ Playwright CDP and Puppeteer CDP/BiDi attachment
 src/adapters/webdriverclassic/  existing W3C WebDriver session attachment
-src/adapters/safarimcp/         caller-owned Safari MCP relay attachment
 src/adapters/displayinteraction/ provider-neutral VNC/WebRTC/Wayland interaction
 src/adapters/webpresentation/   declarative web presentation adapter
 src/internal/engineprovider/    target-in / semantic-call protocol

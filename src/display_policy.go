@@ -6,7 +6,7 @@ import (
 
 	"cymonkey/src/internal/orchestrator"
 	"cymonkey/src/internal/targetconn"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/home"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/home"
 )
 
 // displayPolicy is the host's endpoint and credential policy, offered to display

@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	native "github.com/webong/ext/pkg/ext-go/cengine/plugin"
+	pledge "github.com/webong/ext/pkg/ext-go/cengine/pledge"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/home"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/storelayout"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/trust"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/home"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/storelayout"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/trust"
 )
 
 const (
@@ -53,7 +53,7 @@ type windowDarwinGuest interface {
 }
 
 type extWindowDarwinGuest struct {
-	session        *native.Session
+	session        *pledge.Session
 	root           string
 	reviewedDigest string
 	once           sync.Once
@@ -67,7 +67,7 @@ func openWindowDarwinGuest(ctx context.Context) (*extWindowDarwinGuest, error) {
 type reviewedWindowDarwin struct {
 	packages  *store.Store
 	installed store.Installed
-	approval  *trust.File
+	trustFile string
 	digest    string
 }
 
@@ -98,11 +98,7 @@ func loadReviewedWindowDarwin(ctx context.Context, expectedDigest string) (*revi
 	if expectedDigest != "" && reviewedDigest != expectedDigest {
 		return nil, fmt.Errorf("%w: the reviewed Ext window adapter changed during attachment", plugin.ErrDenied)
 	}
-	approval, err := trust.New(filepath.Join(packageRoot, ".package-trust.json"))
-	if err != nil {
-		return nil, err
-	}
-	reviewed := &reviewedWindowDarwin{packages: packages, installed: installed, approval: approval, digest: reviewedDigest}
+	reviewed := &reviewedWindowDarwin{packages: packages, installed: installed, trustFile: filepath.Join(packageRoot, ".package-trust.json"), digest: reviewedDigest}
 	if err := reviewed.checkApproval(); err != nil {
 		return nil, err
 	}
@@ -111,7 +107,7 @@ func loadReviewedWindowDarwin(ctx context.Context, expectedDigest string) (*revi
 
 func (p *reviewedWindowDarwin) checkApproval() error {
 	for _, scope := range []string{windowDarwinPackageScope, windowDarwinContractScope} {
-		state, err := p.approval.StateOf(scope, windowDarwinPackageID, p.digest)
+		state, err := pledge.TrustStateOf(p.trustFile, scope, windowDarwinPackageID, p.digest)
 		if err != nil {
 			return err
 		}
@@ -151,7 +147,7 @@ func windowDarwinAvailable(ctx context.Context) bool {
 	if _, err := reviewed.resolve(reviewed.packages); err != nil {
 		return false
 	}
-	_, err = native.Default()
+	_, err = pledge.Default()
 	return err == nil
 }
 
@@ -167,7 +163,7 @@ func openReviewedWindowDarwinGuest(ctx context.Context, expectedDigest string) (
 	if err != nil {
 		return nil, err
 	}
-	var session *native.Session
+	var session *pledge.Session
 	defer func() {
 		if session == nil {
 			_ = os.RemoveAll(root)
@@ -186,11 +182,11 @@ func openReviewedWindowDarwinGuest(ctx context.Context, expectedDigest string) (
 	}
 	descriptor := selection.Package.Manifest.Descriptor
 
-	lib, err := native.Default()
+	lib, err := pledge.Default()
 	if err != nil {
 		return nil, err
 	}
-	session, err = lib.OpenProcess(ctx, descriptor, native.Launch{
+	session, err = lib.OpenProcess(ctx, descriptor, pledge.Launch{
 		Executable:  selection.Path,
 		Arguments:   []string{"run"},
 		Directory:   selection.Package.Directory,

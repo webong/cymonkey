@@ -8,6 +8,12 @@ require (
 	jangolova v0.0.0
 )
 
+require (
+	github.com/ebitengine/purego v0.11.3 // indirect
+	github.com/webong/ext/pkg/ext-go/cengine v0.6.0 // indirect
+	github.com/webong/ext/pkg/ext-go/engine v0.9.0 // indirect
+)
+
 replace cymonkey => ../..
 
 replace jangolova => ../../res/jangolova

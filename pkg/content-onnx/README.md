@@ -110,6 +110,6 @@ CYMONKEY_CONTENT_ONNX_RUNTIME_LIBRARY=/absolute/path/to/libonnxruntime \
 CYMONKEY_CONTENT_EXT_PACKAGE_ROOT=/absolute/path/to/ext-packages \
 CYMONKEY_CONTENT_EXT_PACKAGE_ID=onnxruntime \
 CYMONKEY_CONTENT_EXT_PACKAGE_DIGEST='<reviewed-lowercase-hex-sha256>' \
-EXT_PLUGIN_LIBRARY=/absolute/path/to/libext_plugin_host \
+EXT_PLEDGE_LIBRARY=/absolute/path/to/libext_pledge_host \
 go -C pkg/content-onnx test -run '^TestExtProviderYOLOParity$' -count=1 -v
 ```

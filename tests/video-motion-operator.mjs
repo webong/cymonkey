@@ -20,7 +20,7 @@ async function loopbackAddress() {
 }
 
 export async function startMotionOperator(directory) {
-  assert.ok(process.env.EXT_PLUGIN_LIBRARY, 'set EXT_PLUGIN_LIBRARY to the native Ext host library');
+  assert.ok(process.env.EXT_PLEDGE_LIBRARY, 'set EXT_PLEDGE_LIBRARY to the native Ext host library');
   const executable = join(directory, process.platform === 'win32' ? 'cymy.exe' : 'cymy');
   const inventory = join(directory, 'devices.json');
   const token = randomBytes(32).toString('hex');

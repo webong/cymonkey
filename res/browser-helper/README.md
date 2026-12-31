@@ -351,7 +351,7 @@ a controlled live canvas stream. The media element must support video frame
 callbacks and permit canvas reads.
 
 To run the fixture, build with `npm run build:browser-helper` and set
-`CYMONKEY_CHROME_BIN` to a Chrome executable and `EXT_PLUGIN_LIBRARY` to the
+`CYMONKEY_CHROME_BIN` to a Chrome executable and `EXT_PLEDGE_LIBRARY` to the
 native Ext host library. Run `node --test tests/video-motion-live-test.mjs`
 with Go and ffmpeg installed. The fixture builds the Board guest and uses
 a real, localhost-only operator and authenticated device sessions.

@@ -14,10 +14,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	native "github.com/webong/ext/pkg/ext-go/cengine/plugin"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/process"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	"jangolova/commandkit"
 )
 
@@ -48,28 +47,28 @@ func Command(ctx context.Context, installed store.Installed, contract string, ar
 	if err != nil {
 		return err
 	}
-	engine, err := native.Default()
+	engine, err := pledge.Default()
 	if err != nil {
 		return err
 	}
-	// Long-running command services can own a listener. Retain the Ext process
-	// transport so Command waits for the child to be reaped even when the native
-	// session's cancellation and drain are racing.
-	var child atomic.Pointer[process.Process]
+	var running atomic.Pointer[child]
 	defer func() {
-		if running := child.Load(); running != nil {
-			_ = running.Close() // Close waits for this exact child to exit.
+		if service := running.Load(); service != nil {
+			_ = service.pipes.Close() // Waits for this exact child to exit.
 		}
 	}()
 	session, err := engine.Open(ctx, installed.Manifest.Descriptor, plugin.Options{
 		Verify: func(context.Context, plugin.Descriptor) error { return installed.Verify() },
 		Connect: func(ctx context.Context, _ plugin.Descriptor) (plugin.Backend, error) {
-			running, err := process.Start(ctx, process.Command{Path: executable, Dir: dir, Env: env})
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			service, err := startChild(executable, dir, env)
 			if err != nil {
 				return nil, err
 			}
-			child.Store(running)
-			return running, nil
+			running.Store(service)
+			return service, nil
 		},
 		Authorize: Policy,
 		Timeout:   Timeout,

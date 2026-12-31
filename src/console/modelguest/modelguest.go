@@ -19,11 +19,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/webong/ext/pkg/ext-go/cengine/plugin/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin/guest/stream"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/process"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	"github.com/webong/ext/src/ctn/contract/inference"
 	ginference "github.com/webong/ext/src/ctn/inference"
 )
@@ -75,7 +74,7 @@ func Open(ctx context.Context, installed store.Installed, values Values) (*Provi
 	}
 	proc, err := host.Open(ctx, installed, host.Options{
 		Authorize: authorize,
-		Launch: &process.Command{
+		Launch: &host.Command{
 			Path: executable,
 			Args: []string{"run"},
 			Env:  []string{"EXT_ADAPTER_VALUE_endpoint=" + values.Endpoint, "EXT_ADAPTER_VALUE_api_key=" + values.APIKey},

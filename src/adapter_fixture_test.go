@@ -1,11 +1,10 @@
 package main
 
 import (
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/adapter"
+	"cymonkey/src/internal/adapterhost/adaptertest"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -50,21 +49,18 @@ func installFakeAdapter(t *testing.T, name string, operations []string, response
 		t.Setenv("FAKE_ADAPTER_LOG", log)
 	}
 	source := t.TempDir()
-	manifest := strings.Join([]string{
-		`api_version = "2.0"`, `name = "` + name + `"`, `display_name = "` + name + `"`, `runtime = "browser"`, `surfaces = "web"`,
-		`executable = "ctx-fake"`, `description = "test adapter"`, `capabilities = "list,validate,open,doctor,share"`,
-		`selector_key = "browser"`, `share_spaces = "browser"`,
-		`browser_management = "` + strings.Join(operations, ",") + `"`, `browser_share = "cookie.query,cookie.normalize"`,
-	}, "\n") + "\n"
 	write := func(file, content string, mode os.FileMode) {
 		if err := os.WriteFile(filepath.Join(source, file), []byte(content), mode); err != nil {
 			t.Fatal(err)
 		}
 	}
 	write("ctx-fake", fakeAdapterScript, 0o700)
-	if err := adapter.WriteKeyValueManifest(source, manifest); err != nil {
-		t.Fatal(err)
-	}
+	adaptertest.Write(t, source, adaptertest.Template{
+		Name: name, Executable: "ctx-fake", Runtime: "browser",
+		Capabilities:      []string{"list", "validate", "open", "doctor", "share"},
+		BrowserShare:      []string{"cookie.query", "cookie.normalize"},
+		BrowserManagement: operations,
+	})
 	for key, response := range responses {
 		write(key+".out", response+"\n", 0o600)
 	}

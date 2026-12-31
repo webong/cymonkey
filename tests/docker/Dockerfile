@@ -30,7 +30,7 @@ RUN npm ci --omit=dev
 COPY tests ./tests
 COPY scripts ./scripts
 COPY --from=builder /out/cymy /app/bin/cymy
-RUN sh scripts/install-ext-plugin-library.sh /app/bin/ext-lib
+RUN sh scripts/install-ext-pledge-library.sh /app/bin/ext-lib
 RUN chmod +x tests/docker/*.sh scripts/browser-worker.mjs
 
 ENTRYPOINT ["tests/docker/entrypoint.sh"]

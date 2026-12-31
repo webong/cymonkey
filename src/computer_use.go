@@ -19,9 +19,9 @@ import (
 	"syscall"
 	"time"
 
+	"cymonkey/src/internal/adapterhost"
 	"github.com/webong/ext/pkg/ext-go/cengine/ledger"
 	"github.com/webong/ext/pkg/ext-go/cengine/library"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/adapter"
 )
 
 // These providers all serve a stateful MCP connection with the "mcp" subcommand.
@@ -118,7 +118,7 @@ func computerPrograms(ctx context.Context) ([]ledger.Program, error) {
 }
 
 type computerAgent struct {
-	adapter      *adapter.Adapter
+	adapter      *adapterhost.Adapter
 	codex        ledger.Program
 	provider     ledger.Program
 	providerArgs []string
@@ -204,9 +204,6 @@ func resolveComputerAgent(ctx context.Context, name string) (*computerAgent, err
 func (a *computerAgent) run(ctx context.Context, task string, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	if err := browserHost().Store().AssertTrusted(a.adapter); err != nil {
-		return err
-	}
 	dir, err := os.MkdirTemp("", "cymy-computer-use-")
 	if err != nil {
 		return err
@@ -228,7 +225,7 @@ func (a *computerAgent) run(ctx context.Context, task string, out io.Writer) err
 	const schema = `{"type":"object","properties":{"status":{"type":"string","enum":["completed","needs-user","blocked"]},"detail":{"type":"string"}},"required":["status","detail"],"additionalProperties":false}`
 	if a.provider.Name == "codex-sky" {
 		args := append([]string{"app-server", "--stdio"}, settings...)
-		cmd, err := a.adapter.CommandContext(ctx, adapter.Invocation{Operation: "run", RealCommand: a.codex.RealPath, Arguments: args})
+		cmd, err := browserHost().Store().CommandContext(ctx, a.adapter, adapterhost.Invocation{Operation: "run", RealCommand: a.codex.RealPath, Arguments: args})
 		if err != nil {
 			return err
 		}
@@ -248,7 +245,7 @@ func (a *computerAgent) run(ctx context.Context, task string, out io.Writer) err
 		"--output-schema", schemaFile, "--output-last-message", resultFile}
 	args = append(args, settings...)
 	args = append(args, "-")
-	cmd, err := a.adapter.CommandContext(ctx, adapter.Invocation{Operation: "run", RealCommand: a.codex.RealPath, Arguments: args})
+	cmd, err := browserHost().Store().CommandContext(ctx, a.adapter, adapterhost.Invocation{Operation: "run", RealCommand: a.codex.RealPath, Arguments: args})
 	if err != nil {
 		return err
 	}

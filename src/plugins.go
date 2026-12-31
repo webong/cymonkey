@@ -25,8 +25,9 @@ import (
 	"jangolova/devicekit"
 	deviceplugin "jangolova/devicekit/plugin"
 
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	authoring "github.com/webong/ext/pkg/ext-go/cengine/pledge/packages"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 )
 
@@ -277,14 +278,14 @@ func pluginsCommand(args []string, stdout, stderr io.Writer) error {
 				}
 				home = staged
 			}
-			manifest, err = packagekit.SourceManifest(strings.TrimSpace(*name), strings.TrimSpace(*version), []plugin.Contract{pluginContract(contract)}, home, included)
+			manifest, err = authoring.SourceManifest(strings.TrimSpace(*name), strings.TrimSpace(*version), []plugin.Contract{pluginContract(contract)}, home, included)
 		} else {
 			absCommand, absErr := filepath.Abs(*command)
 			if absErr != nil {
 				return absErr
 			}
 			home = filepath.Dir(absCommand)
-			manifest, err = packagekit.ExecutableManifest(strings.TrimSpace(*name), strings.TrimSpace(*version), []plugin.Contract{pluginContract(contract)}, absCommand)
+			manifest, err = authoring.ExecutableManifest(strings.TrimSpace(*name), strings.TrimSpace(*version), []plugin.Contract{pluginContract(contract)}, absCommand)
 		}
 		if err != nil {
 			return err

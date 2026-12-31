@@ -2,8 +2,8 @@ package browsermanage
 
 import (
 	"context"
+	"cymonkey/src/internal/adapterhost/adaptertest"
 	"encoding/json"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/adapter"
 	"github.com/webong/ext/src/ctx/web/contract"
 	"os"
 	"path/filepath"
@@ -37,19 +37,18 @@ case "$action" in
 esac
 `
 
-const fakeManifest = `api_version = "2.0"
-name = "fakebrowser"
-display_name = "Fake"
-runtime = "browser"
-surfaces = "web"
-executable = "ctx-fake"
-description = "test adapter"
-capabilities = "list,validate,open,doctor,share"
-selector_key = "browser"
-share_spaces = "browser"
-browser_share = "cookie.list"
-browser_management = "extension.prepare,extension.activate,extension.install,extension.package,extension.stage,extension.capabilities"
-`
+func writeFakeManifest(t *testing.T, source string, share ...string) {
+	t.Helper()
+	adaptertest.Write(t, source, adaptertest.Template{
+		Name: "fakebrowser", Executable: "ctx-fake", Runtime: "browser",
+		Capabilities: []string{"list", "validate", "open", "doctor", "share"},
+		BrowserShare: share,
+		BrowserManagement: []string{
+			"extension.prepare", "extension.activate", "extension.install",
+			"extension.package", "extension.stage", "extension.capabilities",
+		},
+	})
+}
 
 func newHost(t *testing.T, trust bool) *Host {
 	t.Helper()
@@ -60,9 +59,7 @@ func newHost(t *testing.T, trust bool) *Host {
 	if err := os.WriteFile(filepath.Join(source, "ctx-fake"), []byte(fakeAdapter), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := adapter.WriteKeyValueManifest(source, fakeManifest); err != nil {
-		t.Fatal(err)
-	}
+	writeFakeManifest(t, source, "cookie.list")
 	host := New(t.TempDir())
 	installed, err := host.Store().Install(source)
 	if err != nil {
@@ -182,13 +179,10 @@ func TestCookieQueryRunsAShareOperationAndNeverLeaksValuesInErrors(t *testing.T)
 	}
 	t.Setenv("FAKE_ADAPTER_LOG", t.TempDir())
 	source := t.TempDir()
-	manifest := strings.Replace(fakeManifest, `browser_share = "cookie.list"`, `browser_share = "cookie.query,cookie.normalize"`, 1)
 	if err := os.WriteFile(filepath.Join(source, "ctx-fake"), []byte(cookieAdapter), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := adapter.WriteKeyValueManifest(source, manifest); err != nil {
-		t.Fatal(err)
-	}
+	writeFakeManifest(t, source, "cookie.query", "cookie.normalize")
 	host := New(t.TempDir())
 	installed, err := host.Store().Install(source)
 	if err != nil {

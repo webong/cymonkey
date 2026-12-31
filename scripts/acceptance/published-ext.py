@@ -71,7 +71,7 @@ env = {
     'GOSUMDB': 'sum.golang.org', 'GOPRIVATE': '', 'GONOPROXY': '', 'GONOSUMDB': '',
     'GOTOOLCHAIN': 'auto', 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
     'GIT_CONFIG_COUNT': '0', 'GIT_TERMINAL_PROMPT': '0', 'LC_ALL': 'C',
-    'EXT_PLUGIN_LIBRARY': str(engine),
+    'EXT_PLEDGE_LIBRARY': str(engine),
 }
 (run / 'environment.json').write_text(json.dumps(env, indent=2))
 (run / 'ext-plugin-library.sha256').write_text(hashlib.sha256(engine.read_bytes()).hexdigest() + '\n')

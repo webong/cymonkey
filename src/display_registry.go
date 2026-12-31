@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"cymonkey/src/adapters/displayinteraction"
-	"cymonkey/src/adapters/safarimcp"
 	"cymonkey/src/adapters/webdriverclassic"
 	"cymonkey/src/adapters/webpresentation"
 	"cymonkey/src/internal/orchestrator"
@@ -18,9 +17,6 @@ func engineRegistry() (*orchestrator.Registry, error) {
 	if err := registry.RegisterEngine("webkit-webdriver", webdriverclassic.WebKit()); err != nil {
 		return nil, fmt.Errorf("register WebKit WebDriver interaction engine: %w", err)
 	}
-	if err := registry.RegisterEngine("safari-mcp", safarimcp.Adapter{}); err != nil {
-		return nil, fmt.Errorf("register Safari MCP interaction engine: %w", err)
-	}
 	if err := registry.RegisterEngine("web-presentation", webpresentation.Adapter{}); err != nil {
 		return nil, fmt.Errorf("register web presentation interaction engine: %w", err)
 	}
@@ -29,6 +25,9 @@ func engineRegistry() (*orchestrator.Registry, error) {
 	}
 	if err := registerDisplayPlugins(registry); err != nil {
 		return nil, err
+	}
+	if err := registerExtDisplayPackages(registry); err != nil {
+		return nil, fmt.Errorf("register ext display packages: %w", err)
 	}
 	return registry, nil
 }

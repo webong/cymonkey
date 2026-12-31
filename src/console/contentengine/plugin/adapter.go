@@ -15,10 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/webong/ext/pkg/ext-go/cengine/plugin/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host"
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/process"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
 	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 	"jangolova/contentkit"
 )
@@ -254,8 +253,8 @@ func (p launchPlan) open(ctx context.Context, protocol Protocol, authorize func(
 		options := host.Options{Authorize: authorize}
 		// The ONNX provider can host a reviewed Ext tensor guest. Forward the
 		// same operator-selected library the content service uses itself.
-		if library := os.Getenv("EXT_PLUGIN_LIBRARY"); p.installed.Name() == "onnx" && filepath.IsAbs(library) {
-			options.Env = []string{"EXT_PLUGIN_LIBRARY=" + library}
+		if library := os.Getenv("EXT_PLEDGE_LIBRARY"); p.installed.Name() == "onnx" && filepath.IsAbs(library) {
+			options.Env = []string{"EXT_PLEDGE_LIBRARY=" + library}
 		}
 		return host.Open(ctx, p.installed, options)
 	}
@@ -275,7 +274,7 @@ func (p launchPlan) open(ctx context.Context, protocol Protocol, authorize func(
 	if err != nil {
 		return nil, err
 	}
-	return host.Open(ctx, p.installed, host.Options{Authorize: authorize, Launch: &process.Command{
+	return host.Open(ctx, p.installed, host.Options{Authorize: authorize, Launch: &host.Command{
 		Path: runtime.ExecutablePath(),
 		Args: []string{"-B", entrypoint},
 		Env: []string{

@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	authoring "github.com/webong/ext/pkg/ext-go/cengine/pledge/packages"
 	extplugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 )
 
 func op(name string) extplugin.Request { return extplugin.Request{Operation: name} }
@@ -63,7 +63,7 @@ func sourceInstalled(t *testing.T) (store.Installed, string) {
 			t.Fatal(err)
 		}
 	}
-	manifest, err := packagekit.SourceManifest("tree-fixture", "1.0.0", []extplugin.Contract{testContract("host.content", Operations)}, source, []string{"content.json", "python"})
+	manifest, err := authoring.SourceManifest("tree-fixture", "1.0.0", []extplugin.Contract{testContract("host.content", Operations)}, source, []string{"content.json", "python"})
 	if err != nil {
 		t.Fatal(err)
 	}

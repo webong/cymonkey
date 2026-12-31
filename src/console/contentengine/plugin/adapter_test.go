@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
+	authoring "github.com/webong/ext/pkg/ext-go/cengine/pledge/packages"
 	plugin "github.com/webong/ext/pkg/ext-go/engine/plugin"
-	"github.com/webong/ext/pkg/ext-go/engine/plugin/host/store"
-	packagekit "github.com/webong/ext/pkg/ext-go/engine/plugin/package"
 	"jangolova/contentkit"
 )
 
@@ -69,7 +69,7 @@ func TestSourceLaunchPlanAcceptsHostOwnedDescriptor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, "provider.py"), worker, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := packagekit.SourceManifest("source-fixture", "1.0.0",
+	manifest, err := authoring.SourceManifest("source-fixture", "1.0.0",
 		[]plugin.Contract{testContract("host.content", Operations)}, source, []string{"content.json", "provider.py"})
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ for line in sys.stdin:
 	if err := os.WriteFile(filepath.Join(providerSource, "python", "provider.py"), provider, 0600); err != nil {
 		t.Fatal(err)
 	}
-	pluginManifest, err := packagekit.SourceManifest("source-vision", "1.0.0",
+	pluginManifest, err := authoring.SourceManifest("source-vision", "1.0.0",
 		[]plugin.Contract{testContract(ContractName, Operations)}, providerSource, []string{"content.json", "python"})
 	if err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func testInstalled(t *testing.T, name, contract string, operations []string) sto
 	if err := os.WriteFile(filepath.Join(source, "provider"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := packagekit.ExecutableManifest(name, "1.0.0", []plugin.Contract{testContract(contract, operations)}, filepath.Join(source, "provider"))
+	manifest, err := authoring.ExecutableManifest(name, "1.0.0", []plugin.Contract{testContract(contract, operations)}, filepath.Join(source, "provider"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,7 @@ func TestExtProviderYOLOParity(t *testing.T) {
 	imagePath := parityEnvPath(t, "CYMONKEY_CONTENT_ONNX_IMAGE")
 	runtimeLibrary := parityEnvPath(t, "CYMONKEY_CONTENT_ONNX_RUNTIME_LIBRARY")
 	packageRoot := parityEnvPath(t, "CYMONKEY_CONTENT_EXT_PACKAGE_ROOT")
-	t.Setenv("EXT_PLUGIN_LIBRARY", parityEnvPath(t, "EXT_PLUGIN_LIBRARY"))
+	t.Setenv("EXT_PLEDGE_LIBRARY", parityEnvPath(t, "EXT_PLEDGE_LIBRARY"))
 	packageID := os.Getenv("CYMONKEY_CONTENT_EXT_PACKAGE_ID")
 	packageDigest := os.Getenv("CYMONKEY_CONTENT_EXT_PACKAGE_DIGEST")
 	if packageID == "" || packageDigest == "" {

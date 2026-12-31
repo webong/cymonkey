@@ -64,12 +64,12 @@ The `res/` paths below are upstream ext module paths, not Cymonkey's own
 
 | Retired module | Replacement | Cymonkey consumers |
 | --- | --- | --- |
-| `ext/res/int` and companion `ext/pkg/ext-go/inference` | [`ext/src/ctn` 0.1.0](https://github.com/webong/ext/tree/src/ctn/v0.1.0/src/ctn) | Console inference, realtime, and the CTN model guest client. |
+| `ext/res/int` and companion `ext/pkg/ext-go/inference` | [`ext/src/ctn` 0.2.0](https://github.com/webong/ext/tree/src/ctn/v0.2.0/src/ctn) | Console inference, realtime, and the CTN model guest client. |
 | `ext/res/system` | [`ext/src/ctx/system`](https://github.com/webong/ext/tree/e15cb444b9ef7e1d142ae9333bb558f64aa1973a/src/ctx/system) | Board clipboard/storage and Console media. |
 | `ext/res/web/host` | [`ext/src/ctx/web`](https://github.com/webong/ext/tree/e15cb444b9ef7e1d142ae9333bb558f64aa1973a/src/ctx/web) | Browser artifacts, management contracts, and reviewed userscript replay. |
 
-The plugin contract and store use engine 0.7.0; plugin processes use the
-native C engine through cengine 0.2.0. CTX is pinned to an upstream commit
+The plugin contract uses engine 0.9.0; the package store and plugin processes
+use the native C engine through cengine 0.6.0. CTX is pinned to an upstream commit
 because it does not yet have a module tag. No Go imports or selected modules
 remain under the retired paths. Package trust, capability approvals, and
 coordination remain in the caller. See [native installation and package
