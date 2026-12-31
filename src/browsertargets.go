@@ -9,12 +9,12 @@ import (
 	"strings"
 
 	"cymonkey/src/internal/browsermanage"
-	"github.com/webong/ext/src/ctx/web/artifact/extension"
+	"cymonkey/src/internal/browsermanage/browserwire"
 )
 
 // browserTarget is a discovered browser profile and the adapter that reported it.
 type browserTarget struct {
-	extension.BrowserTarget
+	browserwire.BrowserTarget
 	Adapter string `json:"adapter"`
 }
 
@@ -39,7 +39,7 @@ func discoverBrowserTargets(ctx context.Context) ([]browserTarget, error) {
 			failures = append(failures, fmt.Errorf("%s: %w", candidate.Manifest.Name, err))
 			continue
 		}
-		var found []extension.BrowserTarget
+		var found []browserwire.BrowserTarget
 		if err := browsermanage.Result(response, &found); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", candidate.Manifest.Name, err))
 			continue

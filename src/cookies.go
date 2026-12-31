@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/webong/ext/src/ctx/web/contract"
+	"cymonkey/src/internal/browsermanage/browserwire"
 )
 
 const cookiesUsage = "cookies requires query or normalize"
@@ -49,7 +49,7 @@ func cookiesCommand(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	request := contract.CookieRequest{Site: *site, Names: names, IncludeExpired: *includeExpired, AllowAllHosts: *allowAllHosts}
+	request := browserwire.CookieRequest{Site: *site, Names: names, IncludeExpired: *includeExpired, AllowAllHosts: *allowAllHosts}
 	if args[0] == "query" {
 		if *site == "" && !*allowAllHosts {
 			return errors.New("cookies query needs --site, or --allow-all-hosts to read every host")

@@ -3,8 +3,8 @@ package browsermanage
 import (
 	"context"
 	"cymonkey/src/internal/adapterhost/adaptertest"
+	"cymonkey/src/internal/browsermanage/browserwire"
 	"encoding/json"
-	"github.com/webong/ext/src/ctx/web/contract"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -195,7 +195,7 @@ func TestCookieQueryRunsAShareOperationAndNeverLeaksValuesInErrors(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := host.Cookie(context.Background(), endpoint, "query", contract.CookieRequest{Site: "https://example.com/", Names: []string{"session"}})
+	result, err := host.Cookie(context.Background(), endpoint, "query", browserwire.CookieRequest{Site: "https://example.com/", Names: []string{"session"}})
 	if err != nil || len(result.Cookies) != 1 || result.Cookies[0].Value != "synthetic-secret" || result.StoreID != "0" {
 		t.Fatalf("query = %#v %v", result, err)
 	}
@@ -203,10 +203,10 @@ func TestCookieQueryRunsAShareOperationAndNeverLeaksValuesInErrors(t *testing.T)
 	if err != nil || !strings.Contains(string(sent), `"version":2`) || !strings.Contains(string(sent), `"site":"https://example.com/"`) {
 		t.Fatalf("adapter request = %s %v", sent, err)
 	}
-	if _, err := host.Cookie(context.Background(), endpoint, "export", contract.CookieRequest{}); err == nil {
+	if _, err := host.Cookie(context.Background(), endpoint, "export", browserwire.CookieRequest{}); err == nil {
 		t.Fatal("an unsupported cookie operation ran")
 	}
-	_, err = host.Cookie(context.Background(), endpoint, "normalize", contract.CookieRequest{StoreID: "0"})
+	_, err = host.Cookie(context.Background(), endpoint, "normalize", browserwire.CookieRequest{StoreID: "0"})
 	if err == nil {
 		t.Fatal("a failing adapter reported success")
 	}

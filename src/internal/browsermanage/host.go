@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	"cymonkey/src/internal/adapterhost"
-	"github.com/webong/ext/src/ctx/web/contract"
+	"cymonkey/src/internal/browsermanage/browserwire"
 )
 
 const (
@@ -82,34 +82,34 @@ func (h *Host) Endpoint(selector string) (Endpoint, error) {
 type Progress func(json.RawMessage) error
 
 // Do runs one management operation to completion. progress may be nil.
-func (h *Host) Do(ctx context.Context, endpoint Endpoint, kind, action string, input any, progress Progress) (contract.Response, error) {
-	request, err := contract.NewRequest(kind, action, input)
+func (h *Host) Do(ctx context.Context, endpoint Endpoint, kind, action string, input any, progress Progress) (browserwire.Response, error) {
+	request, err := browserwire.NewRequest(kind, action, input)
 	if err != nil {
-		return contract.Response{}, err
+		return browserwire.Response{}, err
 	}
 	operation := kind + "." + action
 	if endpoint.Adapter == nil || !endpoint.Adapter.HasBrowserManagement(operation) {
-		return contract.Response{}, fmt.Errorf("browser adapter does not support management operation %s", operation)
+		return browserwire.Response{}, fmt.Errorf("browser adapter does not support management operation %s", operation)
 	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
-		return contract.Response{}, err
+		return browserwire.Response{}, err
 	}
 	output, err := h.run(ctx, endpoint, []string{"management", kind, action}, encoded, maxResponseBytes, false, progress)
 	if err != nil {
-		return contract.Response{}, err
+		return browserwire.Response{}, err
 	}
-	var response contract.Response
+	var response browserwire.Response
 	decoder := json.NewDecoder(bytes.NewReader(output))
 	if err := decoder.Decode(&response); err != nil {
-		return contract.Response{}, fmt.Errorf("browser adapter returned an invalid management response: %w", err)
+		return browserwire.Response{}, fmt.Errorf("browser adapter returned an invalid management response: %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		return contract.Response{}, errors.New("browser adapter response contains trailing data")
+		return browserwire.Response{}, errors.New("browser adapter response contains trailing data")
 	}
-	if err := contract.ValidateResponse(response, request); err != nil {
-		return contract.Response{}, err
+	if err := browserwire.ValidateResponse(response, request); err != nil {
+		return browserwire.Response{}, err
 	}
 	return response, nil
 }
@@ -165,7 +165,7 @@ func (h *Host) run(ctx context.Context, endpoint Endpoint, arguments []string, i
 }
 
 // Result decodes a response's result into out. A nil out ignores it.
-func Result(response contract.Response, out any) error {
+func Result(response browserwire.Response, out any) error {
 	if out == nil || len(response.Result) == 0 {
 		return nil
 	}
@@ -175,7 +175,9 @@ func Result(response contract.Response, out any) error {
 // Installed reports whether the response proves a persistent installation.
 // Only the "installed" status counts. Prepared, staged, signed,
 // awaiting-browser-action and session-only "activated" results never do.
-func Installed(response contract.Response) bool { return response.Status == "installed" }
+func Installed(response browserwire.Response) bool {
+	return response.Status == browserwire.StatusInstalled
+}
 
 func scanProgress(reader io.Reader, diagnostics *limitedBuffer, progress Progress) error {
 	scanner := bufio.NewScanner(reader)
