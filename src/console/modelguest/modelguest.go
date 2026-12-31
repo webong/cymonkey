@@ -1,8 +1,8 @@
 // Package modelguest runs an installed ext model adapter (an
-// inference.provider/v1 package) as a guest of the Console and exposes it as
+// ext.intelligence.inference/v1 package) as a guest of the Console and exposes it as
 // the Console's inference interfaces.
 //
-// Every inference.provider/v1 operation is exposed. Streams travel over
+// Every ext.intelligence.inference/v1 operation is exposed. Streams travel over
 // ext.stream: a generation stream ends with a completed event carrying the
 // final response, and a synthesis stream carries base64 audio chunks.
 // Capabilities reports what the adapter declares, so callers can leave out
@@ -52,7 +52,7 @@ const streamBatch = 64
 // closeTimeout bounds closing a guest stream after its caller's context ended.
 const closeTimeout = 5 * time.Second
 
-// Open verifies and starts an installed inference.provider/v1 package. The
+// Open verifies and starts an installed ext.intelligence.inference/v1 package. The
 // package runs as `<executable> run` with only the given values added to its
 // environment. Every call is limited to the operations the reviewed
 // descriptor declares for the inference contract and ext.stream.
@@ -163,7 +163,8 @@ func (p *Provider) Embed(ctx context.Context, request inference.EmbeddingRequest
 
 // Models lists the models the adapter reports.
 func (p *Provider) Models(ctx context.Context) ([]inference.ModelInfo, error) {
-	return call[inference.ModelList](ctx, caller{p.process}, inference.OperationModels, inference.Empty{})
+	list, err := call[inference.ModelList](ctx, caller{p.process}, inference.OperationModels, inference.Empty{})
+	return list.Models, err
 }
 
 // Close ends the guest process.

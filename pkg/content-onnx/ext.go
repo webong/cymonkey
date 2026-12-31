@@ -131,8 +131,11 @@ func authorizeModel(root string) func(context.Context, plugin.Request) error {
 		if request.Contract != tensor.Contract || request.Operation != tensor.OperationInfer {
 			return fmt.Errorf("%w: only Ext model inference is authorized", plugin.ErrDenied)
 		}
-		var scope struct{ Root, Reference string }
-		if err := json.Unmarshal(request.Payload, &scope); err != nil || scope.Root != root || scope.Reference != extModelReference {
+		var envelope tensor.RequestEnvelope[tensor.InferRequest]
+		if err := plugin.Decode(request.Payload, &envelope); err != nil {
+			return fmt.Errorf("%w: %w", plugin.ErrDenied, err)
+		}
+		if scope, err := envelope.Open(tensor.OperationInfer); err != nil || scope.Root != root || scope.Reference != extModelReference {
 			return fmt.Errorf("%w: Ext inference must use the approved model", plugin.ErrDenied)
 		}
 		return nil

@@ -22,7 +22,7 @@ import (
 )
 
 // The test binary doubles as a model adapter: started with "run", it serves
-// inference.provider/v1 over stdio from the canned answers below.
+// ext.intelligence.inference/v1 over stdio from the canned answers below.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == "run" {
 		if os.Getenv("EXT_ADAPTER_VALUE_endpoint") != fixtureEndpoint || os.Getenv("EXT_ADAPTER_VALUE_api_key") != "guest-key" {
@@ -132,9 +132,16 @@ func fixtureRegistry(identity plugin.Identity) (*author.Registry, error) {
 }
 
 func serve[Input, Output any](registry *author.Registry, operation string, handle func(Input) (Output, error)) error {
-	return author.Register(registry, author.Method[Input, Output]{
+	return author.Register(registry, author.Method[inference.RequestEnvelope[Input], inference.ResponseEnvelope[Output]]{
 		Contract: inferenceContract, Operation: plugin.Operation{Name: operation},
-	}, func(_ context.Context, _ plugin.Request, input Input) (Output, error) { return handle(input) })
+	}, func(_ context.Context, _ plugin.Request, request inference.RequestEnvelope[Input]) (inference.ResponseEnvelope[Output], error) {
+		input, err := request.Open(operation)
+		if err != nil {
+			return inference.ResponseEnvelope[Output]{}, err
+		}
+		output, err := handle(input)
+		return inference.NewResponse(operation, output), err
+	})
 }
 
 func openFixtureStream(_ context.Context, _ plugin.Request, parameters json.RawMessage) (stream.Reader, error) {

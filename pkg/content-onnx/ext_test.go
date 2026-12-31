@@ -27,7 +27,7 @@ func TestExtModelAuthorizationBindsOperationAndModel(t *testing.T) {
 		{"different reference", "infer", root, "onnxruntime/yolo@2.0.0", plugin.ErrDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			payload, err := json.Marshal(tensor.InferRequest{Root: tc.root, Reference: tc.reference})
+			payload, err := json.Marshal(tensor.NewRequest(tensor.OperationInfer, "call-1", tensor.InferRequest{Root: tc.root, Reference: tc.reference}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -36,6 +36,29 @@ func TestExtModelAuthorizationBindsOperationAndModel(t *testing.T) {
 				t.Fatalf("authorization returned %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+// The payload is what the provider reads, so the approved model beside another
+// one, or outside the envelope, authorizes nothing.
+func TestExtModelAuthorizationReadsOneModel(t *testing.T) {
+	root := t.TempDir()
+	approved, err := json.Marshal(tensor.InferRequest{Root: root, Reference: extModelReference})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := `"apiVersion":"ext.io/v1","kind":"request","verb":"execute","capability":"ext.intelligence.tensor/v1","claim":"call-1"`
+	other := `{"root":"/other","reference":"onnxruntime/yolo@2.0.0","inputs":[]}`
+	for name, payload := range map[string]string{
+		"no envelope":      string(approved),
+		"model outside":    `{` + head + `,"root":"` + root + `","reference":"` + extModelReference + `","data":` + other + `}`,
+		"data twice":       `{` + head + `,"data":` + other + `,"data":` + string(approved) + `}`,
+		"data in capitals": `{` + head + `,"data":` + string(approved) + `,"Data":` + other + `}`,
+	} {
+		request := plugin.Request{Contract: tensor.Contract, Operation: tensor.OperationInfer, Payload: []byte(payload)}
+		if err := authorizeModel(root)(t.Context(), request); !errors.Is(err, plugin.ErrDenied) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

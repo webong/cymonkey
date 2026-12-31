@@ -18,7 +18,7 @@ ext's inference names (`generate`, `stream`, `embed`, `transcribe`,
 `synthesize`, `structuredOutput`, `toolProposal`, `modelListing`).
 
 A model entry may instead set `adapter` to the name of an installed ext model
-adapter, an `inference.provider/v1` package such as ext's `adapters/openai`.
+adapter, an `ext.intelligence.inference/v1` package such as ext's `adapters/openai`.
 The Console then runs that package as a guest from the plugin store
 (`CYMONKEY_PLUGIN_DIR`), passing `baseURL` as the adapter's endpoint and the
 key from `apiKeyEnvironment`; `protocol` and `embeddingInputType` must be empty.

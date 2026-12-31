@@ -90,7 +90,7 @@ func TestOpenRefusesPackagesAndValuesOutsideTheContract(t *testing.T) {
 	other := installed
 	other.Manifest.Descriptor.Contracts = nil
 	if _, err := Open(ctx, other, Values{Endpoint: fixtureEndpoint, APIKey: "k"}); err == nil {
-		t.Fatal("a package without inference.provider/v1 must be refused")
+		t.Fatal("a package without ext.intelligence.inference/v1 must be refused")
 	}
 }
 

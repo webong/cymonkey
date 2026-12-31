@@ -2,6 +2,7 @@ package modelguest
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,12 +17,21 @@ import (
 
 var inferenceContract = plugin.ContractRef{Name: inference.ContractName, Version: inference.ContractVersion}
 
-// call runs one inference.provider/v1 operation.
+// call runs one ext.intelligence.inference/v1 operation. Its claim is an ID of the
+// call; the Console keeps no record of it.
 func call[Output any](ctx context.Context, caller author.Caller, operation string, input any) (Output, error) {
-	output, err := author.Call(ctx, caller, author.Method[any, Output]{
+	response, err := author.Call(ctx, caller, author.Method[inference.RequestEnvelope[any], inference.ResponseEnvelope[Output]]{
 		Contract: inferenceContract, Operation: plugin.Operation{Name: operation},
-	}, input)
-	return output, modelError(operation, err)
+	}, inference.NewRequest(operation, rand.Text(), input))
+	if err != nil {
+		var none Output
+		return none, modelError(operation, err)
+	}
+	output, err := response.Open(operation)
+	if err != nil {
+		return output, fmt.Errorf("%w: %w", inference.ErrInvalidResponse, err)
+	}
+	return output, nil
 }
 
 // openStream runs an operation that returns a stream handle and opens the stream.

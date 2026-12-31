@@ -1,5 +1,5 @@
 // Package inference is the Console's model contract: ext's
-// inference.provider/v1, which model adapters serve, and the interfaces every
+// ext.intelligence.inference/v1, which model adapters serve, and the interfaces every
 // model client in the Console implements.
 //
 // contract_gen.go is generated from ext's contract and rules.go checks what its

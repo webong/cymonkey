@@ -1,7 +1,7 @@
 # Optional realtime adapter
 
 This package is a duplex model session over the Realtime WebSocket API dialect.
-Its events are those of ext's `intelligence.realtime/v1` (`realtimewire`). `Open` requires a host-selected WebSocket URL and model ID; voice,
+Its events are those of ext's `ext.intelligence.realtime/v1` (`realtimewire`). `Open` requires a host-selected WebSocket URL and model ID; voice,
 instructions, tools, credential resolver, and dialer are supplied explicitly.
 It contains no built-in endpoint/model catalog or device integration.
 

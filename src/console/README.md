@@ -11,7 +11,7 @@ is approved. The host owns those choices.
 
 
 Model types are the `inference` package, generated from ext's
-`inference.provider/v1` contract. `modelguest` runs an installed ext model
+`ext.intelligence.inference/v1` contract. `modelguest` runs an installed ext model
 adapter as a guest and exposes its operations through that package (see the `adapter` field in
 [the Console guide](../../docs/console.md)).
 Model capabilities in configuration use ext's names: `generate`, `stream`,

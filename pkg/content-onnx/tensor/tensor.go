@@ -1,9 +1,10 @@
-// Package tensor is this plugin's side of ext's model.tensor/v1: the types
+// Package tensor is this plugin's side of ext's ext.intelligence.tensor/v1: the types
 // generated from the contract, the rules its schema cannot say, and the call.
 package tensor
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,7 +18,7 @@ import (
 // MaxBytes bounds the tensor data of one request and of one response.
 const MaxBytes = 16 << 20
 
-// Contract is model.tensor/v1.
+// Contract is ext.intelligence.tensor/v1.
 var Contract = plugin.ContractRef{Name: ContractName, Version: ContractVersion}
 
 // ErrInvalid reports a value the contract does not allow.
@@ -105,8 +106,12 @@ func Infer(ctx context.Context, process Process, request InferRequest) (InferRes
 	if err := request.Validate(); err != nil {
 		return InferResponse{}, err
 	}
-	var response InferResponse
-	if err := process.Call(ctx, ContractName+"."+OperationInfer, request, &response); err != nil {
+	var envelope ResponseEnvelope[InferResponse]
+	if err := process.Call(ctx, ContractName+"."+OperationInfer, NewRequest(OperationInfer, rand.Text(), request), &envelope); err != nil {
+		return InferResponse{}, err
+	}
+	response, err := envelope.Open(OperationInfer)
+	if err != nil {
 		return InferResponse{}, err
 	}
 	return response, response.Validate()

@@ -45,7 +45,7 @@ with a scripted local generator. No remote model or device is needed.
 
 ## Embedding surfaces
 
-- `src/console/inference`: the generation, streaming, embedding, speech and transcription contract, generated from ext's `inference.provider/v1`. `src/console` holds the model router (`console.Models`) and result checks on top of them.
+- `src/console/inference`: the generation, streaming, embedding, speech and transcription contract, generated from ext's `ext.intelligence.inference/v1`. `src/console` holds the model router (`console.Models`) and result checks on top of them.
 - [`src/console`](../src/console/README.md): tool composition, SDK bindings, MCP.
 - [`src/board`](../src/board/README.md): existing device providers and audio channels.
 - [`src/board/display`](../src/board/display/README.md): existing semantic interaction SDK.
