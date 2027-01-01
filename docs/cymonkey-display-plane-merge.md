@@ -46,7 +46,7 @@ capability set is implemented.
 ## Migration status
 
 The browser extension exposes `viewer` and `render` over `browser-dom`; the
-macOS helper exposes `viewer/macos-app`; Three.js, Godot, Unity, and Unreal expose their
+cooperative macOS app exposes `viewer/macos-app`; Three.js, Godot, Unity, and Unreal expose their
 `render` runtimes. Cymonkey is the only semantic API.
 
 For field-level migration and mixed-domain attachment examples, see

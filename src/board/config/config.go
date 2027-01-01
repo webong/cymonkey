@@ -34,11 +34,13 @@ type Device struct {
 	WebRTC          *WebRTC          `json:"webrtc,omitempty"`
 }
 type Pointer struct {
-	Helper string `json:"helper"`
-	Source string `json:"source"`
+	// Package is an installed Ext package that serves system.pointer/v1.
+	Package string `json:"package"`
+	Display string `json:"display"`
 }
 type NativeAudio struct {
-	Helper           string `json:"helper"`
+	// Package is an installed Ext package that serves ext.system.audio/v1.
+	Package          string `json:"package"`
 	SystemSource     string `json:"systemSource,omitempty"`
 	MicrophoneSource string `json:"microphoneSource,omitempty"`
 	PlaybackSource   string `json:"playbackSource,omitempty"`
@@ -141,10 +143,10 @@ func (c Config) Providers() ([]devicekit.Provider, error) {
 			o := d.Desktop
 			p, err = devices.Desktop(devices.DesktopOptions{ID: d.ID, Name: d.Name, Scope: o.Scope, Environment: o.Environment, Capture: o.Capture, Input: o.Input, Video: o.Video, Recording: o.Recording, Permissions: o.Permissions, RecordingDirectory: o.RecordingDirectory, MaxRecordingDuration: time.Duration(o.RecordingSeconds) * time.Second})
 		case d.Pointer != nil:
-			p, err = devices.NativePointer(d.ID, d.Name, d.Pointer.Helper, d.Pointer.Source)
+			p, err = devices.NativePointer(devices.PointerOptions{ID: d.ID, Name: d.Name, Package: d.Pointer.Package, Display: d.Pointer.Display})
 		case d.NativeAudio != nil:
 			o := d.NativeAudio
-			p, err = devices.NativeAudio(devices.NativeAudioOptions{ID: d.ID, Name: d.Name, Helper: o.Helper, SystemSource: o.SystemSource, MicrophoneSource: o.MicrophoneSource, PlaybackSource: o.PlaybackSource, SystemCapture: o.SystemCapture, Microphone: o.Microphone, Playback: o.Playback})
+			p, err = devices.NativeAudio(devices.NativeAudioOptions{ID: d.ID, Name: d.Name, Package: o.Package, SystemSource: o.SystemSource, MicrophoneSource: o.MicrophoneSource, PlaybackSource: o.PlaybackSource, SystemCapture: o.SystemCapture, Microphone: o.Microphone, Playback: o.Playback})
 		case d.Audio != nil:
 			o := d.Audio
 			p, err = devices.Audio(devices.AudioOptions{ID: d.ID, Name: d.Name, Socket: o.Socket, OutputDevice: o.OutputDevice, InputDevice: o.InputDevice, Playback: o.Playback, Microphone: o.Microphone, SystemCapture: o.SystemCapture, Configure: o.Configure})

@@ -6,7 +6,7 @@ import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
-import dev.cymonkey.androidhelper.*
+import io.github.webong.ext.system.android.SystemAudioPlayback
 import okhttp3.OkHttpClient
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -59,15 +59,15 @@ class CaptureService : Service() {
     }
     private fun startPlayback() {
         Thread({
-            var output: DevicePlayback? = null
+            var output: SystemAudioPlayback? = null
             try {
-                output = DevicePlayback()
+                output = SystemAudioPlayback()
                 while (!closed.get()) {
                     val bytes = packets.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
                     var offset = 0
                     val deadline = SystemClock.elapsedRealtime() + 250
                     while (offset < bytes.size && !closed.get()) {
-                        val count = output.write(bytes, offset)
+                        val count = output.write(bytes, offset, bytes.size - offset)
                         if (count == 0) { check(SystemClock.elapsedRealtime() < deadline); Thread.sleep(5) } else offset += count
                     }
                 }

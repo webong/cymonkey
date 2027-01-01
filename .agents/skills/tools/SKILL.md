@@ -28,15 +28,16 @@ do not guess an application name, resource ID, or OS-level operation.
   cooperative viewers or as a long-lived agent integration.
 
 Read [the transport and native-viewer playbook](references/transports-and-native-viewers.md)
-when connecting a target or handing off a macOS/Windows helper.
+when connecting a target or handing off to a macOS/Windows app. To build that app, use the `host-app` skill.
 
 ## Agent control sequence
 
 1. Call `cymonkey_display_adapters` and select only an available adapter.
 2. Call `cymonkey_display_connect` with a caller-owned target descriptor.
 3. For a native macOS/Windows target, return `callerLaunch.environment` only
-   to the authorized target owner. The owner adds its helper configuration
-   path and launches its signed helper; the agent must not launch it.
+   to the authorized target owner, who passes it to their own signed app. The
+   agent must not launch it. For a running Mac app with no such support, use
+   the `macos-ext-window` driver instead.
 4. Call `cymonkey_display_call` with `hello`, `capabilities`, and
    `describe`.
 5. Use only capabilities advertised in the current response and surface IDs
@@ -49,8 +50,7 @@ when connecting a target or handing off a macOS/Windows helper.
 ## Native viewer boundary
 
 For `macos-application` and `windows-application`, the target owner—not the
-agent—chooses allowed bundle IDs or executable names in the helper
-configuration. An agent works with a resulting `surfaceId`, for example:
+agent—chooses the allowed bundle IDs or executable names. An agent works with a resulting `surfaceId`, for example:
 
 ```json
 {

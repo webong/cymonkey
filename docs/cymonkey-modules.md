@@ -80,7 +80,7 @@ target. There is no unreviewed download-and-execute plugin loader.
 | `browser.cdp` | driver | `viewer` + `render` / `browser-dom` | `cdp` | `cdp` |
 | `browser.bidi` | driver | `viewer` + `render` / `browser-dom` | `bidi` | `webdriver-bidi` |
 | `browser.safari-mcp` | driver | `viewer` + `render` / `browser-dom` | `safari-mcp` | `mcp-streamable-http` |
-| `viewer.macos` | runtime | `viewer/macos-app` | `macos-cooperative` | authenticated local WebSocket to helper |
+| `viewer.macos` | runtime | `viewer/macos-app` | `macos-cooperative` | authenticated local WebSocket from the caller's app |
 | `viewer.macos` | runtime | `viewer/macos-app` | `macos-ext-window` | installed Ext `window_darwin` guest |
 | `render.godot` | runtime | `render/godot` | `websocket` | `websocket` |
 
@@ -88,24 +88,17 @@ The default macOS attachment uses `macos-cooperative`. Set `macos-ext-window`
 explicitly to use a reviewed Ext package for a selected window. See the
 [selected-window configuration](../src/board/display/README.md#ext-selected-window-viewer).
 
-## App-owned web view libraries
+## App-owned web views
+
+A macOS, iOS or Android app scripts its own web view through Ext's platform SDK,
+and Cymonkey has no library for it. The app decides which scripts are approved,
+which sites they run on and who may read cookies. To make the view reachable from
+the operator, the app serves the five operations itself over an authenticated
+transport. See the [host-app skill](../.agents/skills/host-app/SKILL.md).
 
 | Library | Runtime | Driver | Transport |
 | --- | --- | --- | --- |
-| [`res/ios-helper`](../res/ios-helper/README.md) | `render/browser-dom` | `ios-wkwebview` | caller-owned app transport |
-| [`res/android-helper`](../res/android-helper/README.md) | `render/browser-dom` | `android-webview` | caller-owned app transport |
-| [`res/macos-helper` WebKit product](../res/macos-helper/README.md#app-owned-wkwebview-scripts) | `render/browser-dom` | `macos-wkwebview` | caller-owned app transport |
 | [`res/windows-helper` WebView2 product](../res/windows-helper/README.md#app-owned-webview2-scripts-and-extensions) | `render/browser-dom` | `windows-webview2` | caller-owned app transport |
-
-The iOS and Android web-view helpers implement the five operations in-process,
-but are not automatically mounted as built-in operator modules. A mobile host
-must provide an authenticated transport and target attachment. They can apply
-only host-approved scripts and expose cookie reads only when the host supplies
-an authorization callback. The Android helper also has an app-owned userscript
-store and metadata-based URL matching. The macOS WebKit and Windows WebView2 products are
-direct host APIs; their native viewer executables do not automatically expose
-these browser capabilities through the operator. None of these libraries
-discovers other apps' browser data.
 
 ## Composite attachments
 

@@ -61,12 +61,9 @@ test('engine container package sources and Unity local dependencies exist', asyn
   }
 });
 
-test('macOS helper exposes native and browser host APIs from one Swift package', async () => {
-  const manifest = await read('res/macos-helper/Package.swift');
-  assert.match(manifest, /\.library\(name: "CymonkeyMacOSRuntime"/);
-  assert.match(manifest, /\.executable\(name: "cymonkey-macos-helper"/);
-  for (const file of ['ManagedRuntime.swift', 'BrowserModels.swift', 'UserscriptCatalog.swift']) {
-    await exists(`res/macos-helper/Sources/CymonkeyMacOSRuntime/${file}`);
+test('no platform SDK of Cymonkey remains beside the Ext ones', async () => {
+  for (const platform of ['macos', 'ios', 'android']) {
+    await assert.rejects(access(resolve(root, `res/${platform}-helper`)), `res/${platform}-helper is replaced by Ext's SDK and the host-app skill`);
   }
 });
 

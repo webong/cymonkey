@@ -65,27 +65,24 @@ For a browser target, add its caller-owned CDP, BiDi, or other supported
 endpoint to `target.endpoints`. For a render runtime, choose `domain: "render"`
 and supply its caller-owned authenticated `websocket` endpoint.
 
-## Native helper handoff
+## Native app handoff
 
 `cymonkey_display_connect` can return one-time `callerLaunch.environment`
 for `macos-application` or `windows-application`. It contains the loopback
 control URL, short-lived token, and exact protocol version. The agent may pass
 that material to the authorized target owner through an approved secure channel.
-The owner adds the absolute `CYMONKEY_CONFIG` path and launches the
-signed platform helper.
+The owner passes it to their own signed app, which connects out to Cymonkey.
 
 The direct `cymy display connect` command is intentionally excluded from
 this flow: it holds an attachment only for its own process lifetime and its
-terminal output does not include `callerLaunch`. Use display HTTP or MCP for
-native helpers.
+terminal output does not include `callerLaunch`. Use display HTTP or MCP.
 
-The helper's configuration determines the actual native scope:
+Cymonkey ships no macOS app for this. The `host-app` skill describes how an owner
+adds it. The Windows helper (`res/windows-helper`) also reads an absolute
+`CYMONKEY_CONFIG` path, whose `allowedExecutableNames` and viewer policy set its
+scope.
 
-- macOS: `allowedBundleIds`, Apple Event mappings, Accessibility policy, and
-  optional viewer policy.
-- Windows: `allowedExecutableNames` and optional viewer policy.
-
-Until the helper connects, the attachment is waiting. Do not retry arbitrary
+Until the app connects, the attachment is waiting. Do not retry arbitrary
 actions; wait for owner confirmation, then call `hello`, `capabilities`, and
 `describe`. Missing operating-system consent reduces the advertised capability
 set. It is not a reason to attempt a fallback script or raw native API.

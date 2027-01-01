@@ -1,28 +1,56 @@
 package devices
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"jangolova/devicekit"
-	"jangolova/devicekit/device"
+	"fmt"
 	"math"
-	"os/exec"
-	"path/filepath"
+	"slices"
 	"sync"
 	"time"
+
+	"cymonkey/src/board/extguest"
+	"jangolova/devicekit"
+	"jangolova/devicekit/device"
+
+	"github.com/webong/ext/pkg/ext-go/engine/plugin"
 )
 
+const (
+	pointerLeaseMS = 60_000
+	// A lease cannot be renewed, so a hold starts on one with time left.
+	pointerLeaseMargin = 30 * time.Second
+	// An idle hold ends here even though its lease would allow more.
+	pointerHoldIdle = 5 * time.Second
+	pointerTimeout  = 3 * time.Second
+	pointerStart    = 10 * time.Second // verifies, copies and starts the package
+	// Board scrolls by lines. Ext's macOS package scrolls by pixels.
+	pointerLinePixels = 10
+)
+
+var pointerContract = plugin.ContractRef{Name: "system.pointer", Version: "v1"}
+
+// PointerOptions selects an installed package that serves system.pointer/v1 and
+// the one display the host approved.
+type PointerOptions struct {
+	ID, Name, Package, Display string
+
+	open guestOpener
+}
+
 // NativePointer binds pointer operations to one approved display. A single
-// session owns this provider at a time; its helper releases holds on EOF or idle.
-func NativePointer(id, name, helper, source string) (*device.Provider, error) {
-	if id == "" || !filepath.IsAbs(helper) || source == "" {
-		return nil, errors.New("pointer needs an ID, absolute helper and approved display")
+// session owns this provider at a time. The guest releases held buttons when
+// its session or process ends, and when its lease expires.
+func NativePointer(o PointerOptions) (*device.Provider, error) {
+	if o.ID == "" || o.Package == "" || o.Display == "" {
+		return nil, errors.New("pointer needs an ID, an installed Ext pointer package and an approved display")
 	}
-	if _, err := exec.LookPath(helper); err != nil {
-		return nil, err
+	if o.open == nil {
+		selection := extguest.Selection{Package: o.Package, Contract: pointerContract, Protocol: "system.pointer/v1"}
+		if err := checkInstalled(selection); err != nil {
+			return nil, err
+		}
+		o.open = openInstalled(selection)
 	}
 	var owner sync.Mutex
 	caps := []devicekit.CapabilityDescriptor{}
@@ -33,7 +61,7 @@ func NativePointer(id, name, helper, source string) (*device.Provider, error) {
 		}
 		caps = append(caps, device.Descriptor(cap, `{"type":"object","properties":{"x":{"type":"number","minimum":0,"maximum":1},"y":{"type":"number","minimum":0,"maximum":1},"button":{"enum":["left","right","middle"]},"deltaX":{"type":"integer","minimum":-100,"maximum":100},"deltaY":{"type":"integer","minimum":-100,"maximum":100}},"required":["x","y"],"additionalProperties":false}`, false))
 	}
-	return &device.Provider{ProviderID: id, Device: devicekit.Device{ID: "pointer", Kind: "pointer", Name: name, Capabilities: caps}, Bind: func(life context.Context, grant devicekit.Grant) (device.Binding, error) {
+	return &device.Provider{ProviderID: o.ID, Device: devicekit.Device{ID: "pointer", Kind: "pointer", Name: o.Name, Capabilities: caps}, Bind: func(life context.Context, grant devicekit.Grant) (device.Binding, error) {
 		allowed := map[devicekit.Capability]bool{}
 		for _, cap := range grant.Capabilities {
 			allowed[cap] = true
@@ -45,7 +73,7 @@ func NativePointer(id, name, helper, source string) (*device.Provider, error) {
 			return device.Binding{}, errors.New("pointer already owned by another session")
 		}
 		var mu sync.Mutex
-		var process *pointerProcess
+		pointer := &pointerSession{open: o.open, display: o.Display, operations: pointerOperations(allowed)}
 		closed := false
 		closeSession := func(context.Context) error {
 			mu.Lock()
@@ -55,11 +83,17 @@ func NativePointer(id, name, helper, source string) (*device.Provider, error) {
 			}
 			closed = true
 			defer owner.Unlock()
-			if process != nil {
-				return process.Close()
-			}
-			return nil
+			return pointer.end()
 		}
+		// Nothing else ends a hold whose controller went quiet.
+		pointer.idle = time.AfterFunc(time.Hour, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if pointer.held != "" && time.Since(pointer.used) >= pointerHoldIdle {
+				_ = pointer.end()
+			}
+		})
+		pointer.idle.Stop()
 
 		ops := map[devicekit.Capability]device.Operation{}
 		for _, cap := range []devicekit.Capability{devicekit.PointerMove, devicekit.PointerClick, devicekit.PointerScroll, devicekit.PointerDown, devicekit.PointerUp, devicekit.PointerRelease} {
@@ -67,8 +101,8 @@ func NativePointer(id, name, helper, source string) (*device.Provider, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				defer func() {
-					if invokeErr != nil && process != nil {
-						invokeErr = errors.Join(invokeErr, process.Close())
+					if invokeErr != nil {
+						invokeErr = errors.Join(invokeErr, pointer.end())
 					}
 				}()
 				if closed || life.Err() != nil {
@@ -78,12 +112,8 @@ func NativePointer(id, name, helper, source string) (*device.Provider, error) {
 					if err := device.Empty(a.Input); err != nil {
 						return devicekit.Result{}, err
 					}
-					if process != nil {
-						call, cancel := context.WithTimeout(ctx, 3*time.Second)
-						defer cancel()
-						if err := process.invoke(call, []byte(`{"operation":"pointer.release","x":0,"y":0,"button":"","deltaX":0,"deltaY":0}`)); err != nil {
-							return devicekit.Result{}, err
-						}
+					if err := pointer.release(ctx); err != nil {
+						return devicekit.Result{}, err
 					}
 					return device.Result(map[string]bool{"submitted": true})
 				}
@@ -117,24 +147,7 @@ func NativePointer(id, name, helper, source string) (*device.Provider, error) {
 						return devicekit.Result{}, errors.New("scroll cannot click")
 					}
 				}
-				raw, err := json.Marshal(map[string]any{"operation": cap, "x": *in.X, "y": *in.Y, "button": in.Button, "deltaX": in.DeltaX, "deltaY": in.DeltaY})
-				if err != nil {
-					return devicekit.Result{}, err
-				}
-				call, cancel := context.WithTimeout(ctx, 3*time.Second)
-				defer cancel()
-				if process == nil && cap == devicekit.PointerDown {
-					process, err = startPointerProcess(helper, source)
-					if err != nil {
-						return devicekit.Result{}, err
-					}
-				}
-				if process != nil {
-					err = process.invoke(call, raw)
-				} else if cap != devicekit.PointerUp {
-					_, err = (commandRunner{}).Run(call, helper, "pointer", source, string(raw))
-				}
-				if err != nil {
+				if err := pointer.act(ctx, cap, *in.X, *in.Y, in.Button, in.DeltaX, in.DeltaY); err != nil {
 					return devicekit.Result{}, err
 				}
 				return device.Result(map[string]bool{"submitted": true})
@@ -145,69 +158,196 @@ func NativePointer(id, name, helper, source string) (*device.Provider, error) {
 	}}, nil
 }
 
-// The helper owns the native button state. EOF, malformed input and a five-second
-// held-input idle timeout release it even when the parent exits unexpectedly.
-type pointerProcess struct {
-	cmd     *exec.Cmd
-	input   io.WriteCloser
-	output  io.ReadCloser
-	reader  *bufio.Reader
-	done    chan struct{}
-	once    sync.Once
-	err     error
-	waitErr error
+// pointerOperations asks the guest for no more than the grant needs.
+func pointerOperations(allowed map[devicekit.Capability]bool) []string {
+	var operations []string
+	if allowed[devicekit.PointerMove] {
+		operations = append(operations, "move")
+	}
+	if allowed[devicekit.PointerDown] || allowed[devicekit.PointerClick] {
+		operations = append(operations, "down", "up")
+	}
+	if allowed[devicekit.PointerScroll] {
+		operations = append(operations, "scroll")
+	}
+	return operations
 }
 
-func startPointerProcess(helper, source string) (*pointerProcess, error) {
-	cmd := exec.Command(helper, "pointer-session", source)
-	input, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		input.Close()
-		return nil, err
-	}
-	if err = cmd.Start(); err != nil {
-		input.Close()
-		output.Close()
-		return nil, err
-	}
-	p := &pointerProcess{cmd: cmd, input: input, output: output, reader: bufio.NewReaderSize(output, 128), done: make(chan struct{})}
-	go func() { p.waitErr = cmd.Wait(); close(p.done) }()
-	return p, nil
+type pointerDisplay struct {
+	ID              string `json:"id"`
+	X               int    `json:"x"`
+	Y               int    `json:"y"`
+	Width           int    `json:"width"`
+	Height          int    `json:"height"`
+	CoordinateSpace string `json:"coordinateSpace"`
 }
-func (p *pointerProcess) invoke(ctx context.Context, raw []byte) error {
-	if err := ctx.Err(); err != nil {
-		_ = p.Close()
+
+// pointerSession keeps one guest and its current lease. Its owner serializes
+// every call.
+type pointerSession struct {
+	open       guestOpener
+	display    string
+	operations []string
+	guest      extGuest
+	handle     string
+	bounds     pointerDisplay
+	scrollUnit string
+	expires    time.Time
+	held       string
+	used       time.Time
+	idle       *time.Timer
+}
+
+func (p *pointerSession) act(ctx context.Context, cap devicekit.Capability, x, y float64, button string, deltaX, deltaY int) error {
+	switch {
+	case cap == devicekit.PointerUp && p.held == "":
+		return nil
+	case cap == devicekit.PointerUp && p.held != button,
+		p.held != "" && cap != devicekit.PointerUp && cap != devicekit.PointerMove:
+		return errors.New("another pointer button is held")
+	}
+	if err := p.lease(ctx); err != nil {
 		return err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = p.Close() })
-	defer stop()
-	if _, err := p.input.Write(append(raw, '\n')); err != nil {
-		_ = p.Close()
-		return err
+	ctx, cancel := context.WithTimeout(ctx, pointerTimeout)
+	defer cancel()
+	point := map[string]int{
+		"x": int(math.Round(x * float64(p.bounds.Width-1))),
+		"y": int(math.Round(y * float64(p.bounds.Height-1))),
 	}
-	line, err := p.reader.ReadSlice('\n')
-	if err != nil || (string(line) != "ok\n" && string(line) != "ok\r\n") {
-		_ = p.Close()
-		return errors.New("pointer helper stopped or rejected input")
-	}
-	return ctx.Err()
-}
-func (p *pointerProcess) Close() error {
-	p.once.Do(func() {
-		_ = p.input.Close() // EOF asks helper to release its owned button before exiting.
-		select {
-		case <-p.done:
-		case <-time.After(2 * time.Second):
-			p.err = errors.New("pointer helper did not complete release before shutdown")
-			_ = p.cmd.Process.Kill()
-			<-p.done
+	call := func(operation string, more map[string]any) error {
+		input := map[string]any{"handle": p.handle, "point": point}
+		for name, value := range more {
+			input[name] = value
 		}
-		p.err = errors.Join(p.err, p.waitErr)
-		_ = p.output.Close()
-	})
-	return p.err
+		return p.guest.Call(ctx, "session."+operation, input, nil)
+	}
+	p.used = time.Now()
+	switch cap {
+	case devicekit.PointerMove:
+		if err := call("move", nil); err != nil {
+			return err
+		}
+	case devicekit.PointerClick:
+		if err := call("down", map[string]any{"button": button}); err != nil {
+			return err
+		}
+		return call("up", map[string]any{"button": button})
+	case devicekit.PointerDown:
+		p.held = button // Set before input, so a partial failure is cleaned up too.
+		if err := call("down", map[string]any{"button": button}); err != nil {
+			return err
+		}
+	case devicekit.PointerUp:
+		if err := call("up", map[string]any{"button": button}); err != nil {
+			return err
+		}
+		p.held = ""
+	case devicekit.PointerScroll:
+		if p.scrollUnit == "pixel" {
+			deltaX, deltaY = deltaX*pointerLinePixels, deltaY*pointerLinePixels
+		}
+		return call("scroll", map[string]any{"deltaX": deltaX, "deltaY": deltaY})
+	default:
+		return devicekit.ErrNotGranted
+	}
+	if p.held == "" {
+		p.idle.Stop()
+	} else {
+		p.idle.Reset(pointerHoldIdle)
+	}
+	return nil
+}
+
+// lease makes sure a session is open. One that holds a button is never
+// replaced: the guest releases it at the end of its lease.
+func (p *pointerSession) lease(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, pointerStart)
+	defer cancel()
+	if p.guest != nil && ended(p.guest) {
+		if err := p.end(); err != nil {
+			return err
+		}
+	}
+	if p.held != "" || p.handle != "" && time.Until(p.expires) > pointerLeaseMargin {
+		return nil
+	}
+	if p.guest == nil {
+		guest, err := p.open(ctx, extguest.Launch{
+			// The guest grants this display only, whatever a request asks for.
+			Environment: []string{"EXT_POINTER_DISPLAY_ID=" + p.display},
+			Timeout:     pointerTimeout,
+			AfterRevoke: []string{"session.close", "session.up"},
+		})
+		if err != nil {
+			return err
+		}
+		p.guest = guest
+	}
+	if p.handle != "" {
+		handle := p.handle
+		p.handle = ""
+		if err := p.guest.Call(ctx, "session.close", map[string]string{"handle": handle}, nil); err != nil {
+			return err
+		}
+	}
+	var native struct {
+		Displays   []pointerDisplay `json:"displays"`
+		ScrollUnit string           `json:"scrollUnit"`
+	}
+	if err := p.guest.Call(ctx, "displays", struct{}{}, &native); err != nil {
+		return err
+	}
+	index := slices.IndexFunc(native.Displays, func(d pointerDisplay) bool { return d.ID == p.display })
+	if index < 0 {
+		var ids []string
+		for _, display := range native.Displays {
+			ids = append(ids, display.ID)
+		}
+		return fmt.Errorf("the approved display is not connected; connected displays: %q", ids)
+	}
+	p.bounds, p.scrollUnit = native.Displays[index], native.ScrollUnit
+	started := time.Now()
+	var session struct {
+		Handle string `json:"handle"`
+	}
+	if err := p.guest.Call(ctx, "session.open", map[string]any{
+		"display": p.bounds, "operations": p.operations, "leaseMilliseconds": pointerLeaseMS,
+	}, &session); err != nil {
+		return err
+	}
+	if session.Handle == "" {
+		return errors.New("pointer package returned no session")
+	}
+	p.handle, p.expires = session.Handle, started.Add(pointerLeaseMS*time.Millisecond)
+	return nil
+}
+
+// release lets go of a held button and keeps the guest for the next action.
+func (p *pointerSession) release(ctx context.Context) error {
+	if p.held == "" {
+		return nil
+	}
+	p.idle.Stop()
+	if ended(p.guest) {
+		return p.end()
+	}
+	ctx, cancel := context.WithTimeout(ctx, pointerTimeout)
+	defer cancel()
+	handle := p.handle
+	p.held, p.handle = "", ""
+	return p.guest.Call(ctx, "session.close", map[string]string{"handle": handle}, nil)
+}
+
+// end closes the guest, which releases whatever it still holds.
+func (p *pointerSession) end() error {
+	if p.idle != nil {
+		p.idle.Stop()
+	}
+	guest := p.guest
+	p.guest, p.handle, p.held = nil, "", ""
+	if guest == nil {
+		return nil
+	}
+	return closeGuest(guest)
 }

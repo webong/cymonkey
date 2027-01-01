@@ -9,5 +9,4 @@
 res/browser-helper/dist/
 res/windows-helper/**/bin/
 res/windows-helper/**/obj/
-res/android-helper/.dependencies/
 .DS_Store

@@ -72,12 +72,11 @@ Userscripts are a privileged Cymonkey augmentation form. Cymonkey owns their sem
 lifecycle through `capabilities`, `describe`, `act`, and `events`. Cymonkey's
 local store and Jangolova's CDP/BiDi attachment provide extension-free
 registration. Integrators can use the browser helper's userscript APIs in their
-own extensions, and the macOS helper supplies source-free catalog data.
+own extensions.
 
-`res/macos-helper` includes a reusable Swift catalog and managed-runtime
-controller. A caller-owned macOS app can import it and provide its own UI and
-Safari extension if desired. It owns only its helper connection, never the
-target applications it augments.
+Cymonkey ships no macOS, iOS or Android SDK. A host app links Ext's platform
+SDK and writes the rest itself; the
+[host-app skill](../.agents/skills/host-app/SKILL.md) describes what that is.
 
 The public page bridge contains only page-safe Cymonkey operations. Platform
 services and render control are reachable only through the authenticated
@@ -263,7 +262,6 @@ src/protocol/cymonkey/          canonical versioned Cymonkey schemas
 src/protocol/browser-extension/ schema, recorded exchanges, and generated binding source
 tests/cymonkey-core-conformance.mjs  portable Cymonkey contract checks
 res/browser-helper/             browser API, extension management, userscript, and device viewer library
-res/macos-helper/       Swift native binding, userscript catalog, and managed-runtime controller
 pkg/threejs/            explicit-registration Three.js runtime
 pkg/                             distributable Godot, Unity, and Unreal Cymonkey packages
 tests/godot-cymonkey-fixture/    license-free Godot conformance project

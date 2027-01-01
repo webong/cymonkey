@@ -153,8 +153,8 @@ canonical `partition_key` and namespaced `attributes` fields. CTX owns its
 generic record and validation; it does not need to recognize
 `cymonkey.webextension-cookies/v1`. Cross-platform JavaScript browser-source
 discovery, local cookie readers, and format conversion belong in Cymonkey's
-JavaScript packages. A native macOS cookie reader belongs in
-[`res/macos-helper`](../res/macos-helper/README.md). If CTX's public contract
+JavaScript packages. An app reads the cookies of its own web view through Ext's
+platform SDK. If CTX's public contract
 cannot represent a source field without changing its meaning, the integration
 must retain the raw scope and report the handoff as unsupported. It must not
 drop scope fields to make generic parsing succeed.

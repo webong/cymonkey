@@ -264,11 +264,11 @@ The response describes the interaction instance, not the target:
 }
 ```
 
-Cooperative native helpers are the exception that may add `callerLaunch` to
+Cooperative native apps are the exception that may add `callerLaunch` to
 the successful `POST /v1/display-instances` response. For example, connecting the
 Cymonkey `viewer` / `macos-app` attachment returns an ephemeral loopback control URL, bearer
 token, and exact protocol as launch environment. The authorized target owner
-adds its configuration path and launches its signed helper:
+passes it to its own signed app:
 
 ```json
 {
@@ -285,9 +285,9 @@ adds its configuration path and launches its signed helper:
 This material appears only in the initial authenticated connection response.
 It is not retained in subsequent instance descriptions, events, or logs.
 Cymonkey display service creates the control attachment but never launches or signs the
-caller-owned helper.
+caller-owned app.
 
-`CYMONKEY_CONTROL_TOKEN` authenticates this helper's outbound connection.
+`CYMONKEY_CONTROL_TOKEN` authenticates this app's outbound connection.
 Render packages that host their own socket use `CYMONKEY_TOKEN` instead.
 `CYMONKEY_DISPLAY_TOKEN` authenticates the display service; these credentials
 are not interchangeable.
