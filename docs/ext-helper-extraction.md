@@ -18,32 +18,26 @@ not acquire Cymonkey's protocol, policy decisions, credentials, or target lifecy
 | `res/browser-helper` storage, scripts, network rules, tab messages, page bridge and fullscreen | What `ext-web` already had |
 | `res/browser-helper` approvals, policy, package mounting, userscript review, control connection, and the Dark Reader and Chrome Reader View drivers | The extension's own code, with the host-app skill's [browser extension guide](../.agents/skills/host-app/references/browser-extensions.md) |
 | `res/browser-helper` page queries and overlays, and the Xallet bridge | None |
+| `src/windowshelper`, `res/windows-helper/Surface` and the window part of `res/windows-helper/Media` | Installed Ext package `system.surface.windows`, through the `windows-ext-window` driver |
+| `res/windows-helper/Media` sound and pointer programs | Installed Ext packages `system.audio.windows` and `system.pointer.windows`, set by `package` in Board's configuration |
+| `res/windows-helper/WebView2` | Ext's `Ext.Web.Windows` in the host app, with the host-app skill's [web view guide](../.agents/skills/host-app/references/web-views.md) |
+| The Windows helper's window titles, its `blockedKeys` and `maxTextLength` settings, and one connection for every window of several programs | None: windows are listed by process and bounds, and each attachment has one window |
 | The browser viewer of `res/browser-helper` | Sample code in [`etc/device-hosts`](../etc/device-hosts/README.md#browser-viewer) |
 | The device transports of `res/ios-helper` and `res/android-helper` | Sample code in [`etc/device-hosts`](../etc/device-hosts/README.md) |
 
 Board's `helper` and pointer `source` settings are gone with them: use `package`,
 endpoint IDs and `display`.
 
-## Remaining
+## Still to check
 
-`res/windows-helper` and `src/windowshelper` go the same way once Board can drive a
-selected window through Ext's `system.surface.windows` package.
-
-| Cymonkey source | Ext destination or existing equivalent | Cymonkey code to retain | State |
-| --- | --- | --- | --- |
-| `res/windows-helper/Media`, `res/windows-helper/Surface`, and `src/windowshelper` | `Ext.Audio.Windows` and `Ext.System.Windows` | Cymonkey window discovery/selection, policy, five-method dispatch, and target-scoped receipts | The Go viewer delegates selected-window capture/input to ext surface 0.2.0 via the existing media executable. The in-process adapter supports embedding. Board display-wide pointer is separate. Live Cymonkey Windows validation remains. |
-| `res/windows-helper/WebView2` | `res/web/windows` (`Ext.Web.Windows`) | Approved-action mapping and host-selected profile scope | Wrapper now consumes `Ext.Web.Windows` and retains origin and approval policy; Windows execution tests still required. |
-
-## Remaining adapter prerequisites
-
-- Windows pointer/capture: validate the co-installed Go viewer and media
-  executable on an interactive Windows desktop. The display-wide pointer
-  process retains its own scope, not a fallback for selected-window input.
+No Cymonkey test has driven a real Windows window yet. Ext's own tests run its
+package against real windows. On a Windows desktop, attach to one window of an
+allowed program, capture it, type in it, move it and confirm that the attachment is
+stale.
 
 ## Ext Go dependency cutover
 
-The `res/` paths below are upstream ext module paths, not Cymonkey's own
-`res/*-helper` directories. The selected-window viewer adds none of them.
+The `res/` paths below are upstream ext module paths.
 
 | Retired module | Replacement | Cymonkey consumers |
 | --- | --- | --- |
@@ -57,19 +51,6 @@ of ext's products (ctx, ctn, cto) is imported, and none remains under the
 retired paths; `src/internal/boundary` checks both. Package trust, capability approvals, and
 coordination remain in the caller. See [native installation and package
 rebuild steps](cymonkey-plugins.md#installing-the-packages).
-
-## Migration order
-
-1. Replace exact native duplicates first: Windows media, Windows WebView2,
-   then the macOS and mobile capture/WebView primitives. Do not introduce a
-   second native backend while migrating.
-2. Done: browser mechanisms are `ext-web`'s, with no Cymonkey copy.
-3. For each replacement, run the ext unit/conformance tests and the existing
-   Cymonkey helper tests, followed by a real-platform smoke test. Preserve
-   denial, stale-target, revision, and lifecycle behavior—not just happy paths.
-4. Remove an old source file or package only when no Cymonkey or downstream
-   import still depends on its implementation. Update build and package docs
-   in the same change.
 
 The published ext SDKs and their versions must be selected deliberately
 by the embedding application; a Go module cache path is not a distributable

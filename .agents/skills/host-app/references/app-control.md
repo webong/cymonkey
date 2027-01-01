@@ -38,7 +38,7 @@ Refuse raw scripts, shell commands and starting other programs.
 
 For picture and input on the app's own macOS window, use
 `ExtSystem.SystemSurfaceController`. Give each capture an ID, and refuse input that
-names an old one.
+names an old one. On Windows use `WindowSurface` from `Ext.System.Windows`.
 
 ## Apple Events
 

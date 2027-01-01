@@ -27,12 +27,12 @@ const (
 	wdTestPID        = 123
 )
 
-type windowDarwinTestGuest struct {
+type extWindowTestGuest struct {
 	call   func(string, json.RawMessage, any) error
 	closed int
 }
 
-func (g *windowDarwinTestGuest) Call(_ context.Context, op string, payload, out any) error {
+func (g *extWindowTestGuest) Call(_ context.Context, op string, payload, out any) error {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -40,12 +40,12 @@ func (g *windowDarwinTestGuest) Call(_ context.Context, op string, payload, out 
 	return g.call(op, data, out)
 }
 
-func (g *windowDarwinTestGuest) Close(context.Context) error {
+func (g *extWindowTestGuest) Close(context.Context) error {
 	g.closed++
 	return nil
 }
 
-func windowDarwinTestResponse(t *testing.T, out, response any) error {
+func extWindowTestResponse(t *testing.T, out, response any) error {
 	t.Helper()
 	data, err := json.Marshal(response)
 	if err != nil {
@@ -57,15 +57,15 @@ func windowDarwinTestResponse(t *testing.T, out, response any) error {
 	return nil
 }
 
-func wdTestDescription() windowDarwinDescription {
-	value := windowDarwinDescription{Handle: wdTestWindowUUID, ID: wdTestWindow, PID: wdTestPID,
-		Bounds: windowDarwinBounds{X: -5, Y: 0, Width: 5, Height: 4}}
+func wdTestDescription() extWindowDescription {
+	value := extWindowDescription{Handle: wdTestWindowUUID, ID: wdTestWindow, PID: wdTestPID,
+		Bounds: extWindowBounds{X: -5, Y: 0, Width: 5, Height: 4}}
 	value.Features.Capture, value.Features.Pointer = "available", "available"
 	value.Features.Accessibility, value.Features.Keyboard = "available", "unsupported"
 	return value
 }
 
-func wdTestBind(t *testing.T, guest *windowDarwinTestGuest) *windowDarwinTransport {
+func wdTestBind(t *testing.T, guest *extWindowTestGuest) *extWindowTransport {
 	t.Helper()
 	next := guest.call
 	guest.call = func(op string, payload json.RawMessage, out any) error {
@@ -76,24 +76,24 @@ func wdTestBind(t *testing.T, guest *windowDarwinTestGuest) *windowDarwinTranspo
 			}
 			control := wdTestDescription()
 			control.Handle, control.ID = "00000000-0000-4000-8000-000000000004", "window:control"
-			return windowDarwinTestResponse(t, out, map[string]any{"windows": []windowDarwinDescription{control, wdTestDescription()}})
+			return extWindowTestResponse(t, out, map[string]any{"windows": []extWindowDescription{control, wdTestDescription()}})
 		case "bind", "describe":
 			if string(payload) != `{"window":"`+wdTestWindowUUID+`"}` {
 				t.Fatalf("%s requested another window: %s", op, payload)
 			}
-			return windowDarwinTestResponse(t, out, wdTestDescription())
+			return extWindowTestResponse(t, out, wdTestDescription())
 		default:
 			return next(op, payload, out)
 		}
 	}
-	transport, err := newWindowDarwinTransport(t.Context(), guest, wdTestPID, wdTestWindow)
+	transport, err := newExtWindowTransport(t.Context(), macOSExtWindow, guest, wdTestPID, wdTestWindow)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return transport
 }
 
-func wdTestAct(t *testing.T, transport *windowDarwinTransport, name string, input map[string]any, out any) error {
+func wdTestAct(t *testing.T, transport *extWindowTransport, name string, input map[string]any, out any) error {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{"name": name, "input": input})
 	if err != nil {
@@ -114,7 +114,7 @@ func wdRequireError(t *testing.T, err error, want string) {
 	}
 }
 
-func TestWindowDarwinRejectsAmbiguousOrChangedWindow(t *testing.T) {
+func TestExtWindowRejectsAmbiguousOrChangedWindow(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		duplicate bool
@@ -123,51 +123,51 @@ func TestWindowDarwinRejectsAmbiguousOrChangedWindow(t *testing.T) {
 		{"different bind result", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			guest := &windowDarwinTestGuest{call: func(op string, _ json.RawMessage, out any) error {
+			guest := &extWindowTestGuest{call: func(op string, _ json.RawMessage, out any) error {
 				description := wdTestDescription()
 				switch op {
 				case "discover":
-					windows := []windowDarwinDescription{description}
+					windows := []extWindowDescription{description}
 					if test.duplicate {
 						windows = append(windows, description)
 					}
-					return windowDarwinTestResponse(t, out, map[string]any{"windows": windows})
+					return extWindowTestResponse(t, out, map[string]any{"windows": windows})
 				case "bind":
 					if test.duplicate {
 						t.Fatal("ambiguous discovery reached the bind operation")
 					}
 					description.PID++
-					return windowDarwinTestResponse(t, out, description)
+					return extWindowTestResponse(t, out, description)
 				default:
 					t.Fatalf("unexpected operation %s", op)
 					return nil
 				}
 			}}
-			_, err := newWindowDarwinTransport(t.Context(), guest, wdTestPID, wdTestWindow)
+			_, err := newExtWindowTransport(t.Context(), macOSExtWindow, guest, wdTestPID, wdTestWindow)
 			wdRequireError(t, err, "stale_reference")
 		})
 	}
 }
 
-func TestWindowDarwinCaptureWithoutExactAccessibilitySupport(t *testing.T) {
+func TestExtWindowCaptureWithoutExactAccessibilitySupport(t *testing.T) {
 	window := wdTestDescription()
 	window.Features.Pointer, window.Features.Accessibility = "unsupported", "unsupported"
 	var imageData bytes.Buffer
 	if err := png.Encode(&imageData, image.NewRGBA(image.Rect(0, 0, 10, 8))); err != nil {
 		t.Fatal(err)
 	}
-	guest := &windowDarwinTestGuest{call: func(op string, request json.RawMessage, out any) error {
+	guest := &extWindowTestGuest{call: func(op string, request json.RawMessage, out any) error {
 		switch op {
 		case "discover":
-			return windowDarwinTestResponse(t, out, map[string]any{"windows": []windowDarwinDescription{window}})
+			return extWindowTestResponse(t, out, map[string]any{"windows": []extWindowDescription{window}})
 		case "bind", "describe":
-			return windowDarwinTestResponse(t, out, window)
+			return extWindowTestResponse(t, out, window)
 		case "capture":
-			var requested windowDarwinRequest
+			var requested extWindowRequest
 			if err := json.Unmarshal(request, &requested); err != nil || requested.Window != window.Handle {
 				t.Fatalf("capture did not target the selected window: %s, %v", request, err)
 			}
-			return windowDarwinTestResponse(t, out, map[string]any{
+			return extWindowTestResponse(t, out, map[string]any{
 				"window": window.Handle, "capture": wdTestCapture,
 				"geometry": map[string]any{"bounds": window.Bounds, "pixel_width": 10, "pixel_height": 8},
 				"image":    map[string]any{"format": "image/png", "width": 10, "height": 8, "data": imageData.Bytes()},
@@ -177,12 +177,12 @@ func TestWindowDarwinCaptureWithoutExactAccessibilitySupport(t *testing.T) {
 			return nil
 		}
 	}}
-	transport, err := newWindowDarwinTransport(t.Context(), guest, wdTestPID, wdTestWindow)
+	transport, err := newExtWindowTransport(t.Context(), macOSExtWindow, guest, wdTestPID, wdTestWindow)
 	if err != nil {
 		t.Fatal(err)
 	}
 	transport.allowedWritableAttributes = map[string]struct{}{"AXValue": {}}
-	transport.openQueryGuest = func(context.Context) (windowDarwinGuest, error) {
+	transport.openQueryGuest = func(context.Context) (extWindowGuest, error) {
 		t.Fatal("unsupported Accessibility opened a query guest")
 		return nil, nil
 	}
@@ -219,27 +219,27 @@ func TestWindowDarwinCaptureWithoutExactAccessibilitySupport(t *testing.T) {
 	wdRequireError(t, wdTestAct(t, transport, "pointer.click", input, nil), "unavailable")
 }
 
-func TestWindowDarwinCaptureAndPointerReceipts(t *testing.T) {
+func TestExtWindowCaptureAndPointerReceipts(t *testing.T) {
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 10, 8))); err != nil {
 		t.Fatal(err)
 	}
-	var posted []windowDarwinPointerInput
+	var posted []extWindowInputEvent
 	var closed int
 	var inputErr error
-	guest := &windowDarwinTestGuest{call: func(op string, request json.RawMessage, out any) error {
+	guest := &extWindowTestGuest{call: func(op string, request json.RawMessage, out any) error {
 		switch op {
 		case "capture":
-			return windowDarwinTestResponse(t, out, map[string]any{
+			return extWindowTestResponse(t, out, map[string]any{
 				"window": wdTestWindowUUID, "capture": wdTestCapture,
 				"geometry": map[string]any{"bounds": wdTestDescription().Bounds, "pixel_width": 10, "pixel_height": 8},
 				"image":    map[string]any{"format": "image/png", "width": 10, "height": 8, "data": encoded.Bytes()},
 			})
 		case "input":
 			var input struct {
-				Window  string                   `json:"window"`
-				Capture string                   `json:"capture"`
-				Input   windowDarwinPointerInput `json:"input"`
+				Window  string              `json:"window"`
+				Capture string              `json:"capture"`
+				Input   extWindowInputEvent `json:"input"`
 			}
 			if err := json.Unmarshal(request, &input); err != nil {
 				t.Fatal(err)
@@ -320,12 +320,12 @@ func TestWindowDarwinCaptureAndPointerReceipts(t *testing.T) {
 	inputErr = &plugin.RemoteError{Code: "stale"}
 	wdRequireError(t, wdTestAct(t, transport, "pointer.click", input, nil), "stale_reference")
 	wdRequireError(t, wdTestAct(t, transport, "pointer.click", input, nil), "stale_reference")
-	click := windowDarwinPointerInput{Kind: "pointer-click", Point: windowDarwinPoint{8, 7}}
+	click := extWindowInputEvent{Kind: "pointer-click", Point: &extWindowPoint{8, 7}}
 	scrollDelta := -17
-	want := []windowDarwinPointerInput{
+	want := []extWindowInputEvent{
 		click,
-		{Kind: "pointer-drag", Point: windowDarwinPoint{1, 6}, End: &windowDarwinPoint{9, 0}},
-		{Kind: "pointer-scroll", Point: windowDarwinPoint{7, 2}, DeltaY: &scrollDelta},
+		{Kind: "pointer-drag", Point: &extWindowPoint{1, 6}, End: &extWindowPoint{9, 0}},
+		{Kind: "pointer-scroll", Point: &extWindowPoint{7, 2}, DeltaY: &scrollDelta},
 		click,
 		click,
 	}
@@ -340,10 +340,10 @@ func TestWindowDarwinCaptureAndPointerReceipts(t *testing.T) {
 	}
 }
 
-func TestWindowDarwinAXReceiptsAndTypedReadback(t *testing.T) {
+func TestExtWindowAXReceiptsAndTypedReadback(t *testing.T) {
 	var operations []string
 	var mutationErr error
-	guest := &windowDarwinTestGuest{call: func(op string, request json.RawMessage, out any) error {
+	guest := &extWindowTestGuest{call: func(op string, request json.RawMessage, out any) error {
 		operations = append(operations, op)
 		if !bytes.Contains(request, []byte(`"window":"`+wdTestWindowUUID+`"`)) {
 			t.Fatalf("%s did not bind the approved window: %s", op, request)
@@ -415,7 +415,7 @@ func TestWindowDarwinAXReceiptsAndTypedReadback(t *testing.T) {
 	}
 }
 
-func TestWindowDarwinQueryKeepsPrimaryObservationLive(t *testing.T) {
+func TestExtWindowQueryKeepsPrimaryObservationLive(t *testing.T) {
 	const queryWindow = "00000000-0000-4000-8000-000000000040"
 	const queryElement = "00000000-0000-4000-8000-000000000041"
 	var primaryCalls, queryCalls []string
@@ -423,7 +423,7 @@ func TestWindowDarwinQueryKeepsPrimaryObservationLive(t *testing.T) {
 		return json.Unmarshal([]byte(`{"status":{"state":"complete"},"elements":[{"element":"`+element+
 			`","attributes":{"AXRole":{"kind":"string","value":"AXButton"}},"actions":["AXPress"],"writable_attributes":[]}]}`), out)
 	}
-	primary := &windowDarwinTestGuest{call: func(op string, request json.RawMessage, out any) error {
+	primary := &extWindowTestGuest{call: func(op string, request json.RawMessage, out any) error {
 		primaryCalls = append(primaryCalls, op)
 		switch op {
 		case "ax-observe":
@@ -438,7 +438,7 @@ func TestWindowDarwinQueryKeepsPrimaryObservationLive(t *testing.T) {
 		}
 		return nil
 	}}
-	queryGuest := &windowDarwinTestGuest{call: func(op string, request json.RawMessage, out any) error {
+	queryGuest := &extWindowTestGuest{call: func(op string, request json.RawMessage, out any) error {
 		queryCalls = append(queryCalls, op)
 		description := wdTestDescription()
 		description.Handle = queryWindow
@@ -447,9 +447,9 @@ func TestWindowDarwinQueryKeepsPrimaryObservationLive(t *testing.T) {
 		}
 		switch op {
 		case "discover":
-			return windowDarwinTestResponse(t, out, map[string]any{"windows": []windowDarwinDescription{description}})
+			return extWindowTestResponse(t, out, map[string]any{"windows": []extWindowDescription{description}})
 		case "bind":
-			return windowDarwinTestResponse(t, out, description)
+			return extWindowTestResponse(t, out, description)
 		case "ax-observe":
 			return observation(queryElement, out)
 		case "ax-perform":
@@ -464,7 +464,7 @@ func TestWindowDarwinQueryKeepsPrimaryObservationLive(t *testing.T) {
 	}}
 	transport := wdTestBind(t, primary)
 	opened := 0
-	transport.openQueryGuest = func(context.Context) (windowDarwinGuest, error) {
+	transport.openQueryGuest = func(context.Context) (extWindowGuest, error) {
 		opened++
 		return queryGuest, nil
 	}

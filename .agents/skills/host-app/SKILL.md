@@ -18,7 +18,7 @@ the app, and do not move the app's policy into Ext.
 | Let Cymonkey operate the app itself | [App control](references/app-control.md) |
 | Work with Cymonkey from a browser extension | [Browser extensions](references/browser-extensions.md) |
 | Send Apple Events to another Mac app | [App control](references/app-control.md) |
-| Be operated from outside, with no code of its own | Nothing in the app. On macOS use the `macos-ext-window` driver with the `tools` skill |
+| Be operated from outside, with no code of its own | Nothing in the app. Use the `macos-ext-window` or `windows-ext-window` driver with the `tools` skill |
 | Give Board a computer's sound or pointer | Nothing in the app. Install Ext's `system.audio.*` and `system.pointer.*` packages on the Board host |
 
 ## Add Ext's SDK

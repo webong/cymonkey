@@ -82,23 +82,21 @@ target. There is no unreviewed download-and-execute plugin loader.
 | `browser.safari-mcp` | driver | `viewer` + `render` / `browser-dom` | `safari-mcp` | `mcp-streamable-http` |
 | `viewer.macos` | runtime | `viewer/macos-app` | `macos-cooperative` | authenticated local WebSocket from the caller's app |
 | `viewer.macos` | runtime | `viewer/macos-app` | `macos-ext-window` | installed Ext `window_darwin` guest |
+| `viewer.windows` | runtime | `viewer/windows-app` | `windows-cooperative` | authenticated local WebSocket from the caller's app |
+| `viewer.windows` | runtime | `viewer/windows-viewer` | `windows-ext-window` | installed Ext `system.surface.windows` guest |
 | `render.godot` | runtime | `render/godot` | `websocket` | `websocket` |
 
-The default macOS attachment uses `macos-cooperative`. Set `macos-ext-window`
-explicitly to use a reviewed Ext package for a selected window. See the
+The default macOS and Windows attachments are cooperative. Set `macos-ext-window`
+or `windows-ext-window` explicitly to use a reviewed Ext package for a selected window. See the
 [selected-window configuration](../src/board/display/README.md#ext-selected-window-viewer).
 
 ## App-owned web views
 
-A macOS, iOS or Android app scripts its own web view through Ext's platform SDK,
+A macOS, iOS, Android or Windows app scripts its own web view through Ext's platform SDK,
 and Cymonkey has no library for it. The app decides which scripts are approved,
 which sites they run on and who may read cookies. To make the view reachable from
 the operator, the app serves the five operations itself over an authenticated
 transport. See the [host-app skill](../.agents/skills/host-app/SKILL.md).
-
-| Library | Runtime | Driver | Transport |
-| --- | --- | --- | --- |
-| [`res/windows-helper` WebView2 product](../res/windows-helper/README.md#app-owned-webview2-scripts-and-extensions) | `render/browser-dom` | `windows-webview2` | caller-owned app transport |
 
 ## Composite attachments
 

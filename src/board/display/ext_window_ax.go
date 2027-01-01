@@ -15,60 +15,60 @@ import (
 	"jangolova/displaykit/ui"
 )
 
-type windowDarwinAXSession struct {
-	guest  windowDarwinGuest
+type extWindowAXSession struct {
+	guest  extWindowGuest
 	window string
-	latest *windowDarwinAXReceipt
+	latest *extWindowAXReceipt
 }
 
-type windowDarwinAXReceipt struct {
+type extWindowAXReceipt struct {
 	id       string
 	expires  time.Time
-	elements map[string]windowDarwinAXElement
+	elements map[string]extWindowAXElement
 }
 
-type windowDarwinAXElement struct {
-	Handle     string                         `json:"element"`
-	Attributes map[string]windowDarwinAXValue `json:"attributes"`
-	Actions    []string                       `json:"actions"`
-	Writable   []string                       `json:"writable_attributes"`
+type extWindowAXElement struct {
+	Handle     string                      `json:"element"`
+	Attributes map[string]extWindowAXValue `json:"attributes"`
+	Actions    []string                    `json:"actions"`
+	Writable   []string                    `json:"writable_attributes"`
 }
 
 // querySession keeps transient queries from retiring actionable observations.
 // It binds a second session to the same approved process generation and window.
-func (t *windowDarwinTransport) querySession(ctx context.Context) (*windowDarwinAXSession, error) {
+func (t *extWindowTransport) querySession(ctx context.Context) (*extWindowAXSession, error) {
 	if t.queryAX != nil {
 		return t.queryAX, nil
 	}
 	if t.openQueryGuest == nil {
-		return nil, windowDarwinError("unavailable", "the Accessibility query attachment is unavailable")
+		return nil, extWindowError("unavailable", "the Accessibility query attachment is unavailable")
 	}
 	guest, err := t.openQueryGuest(ctx)
 	if err != nil {
 		return nil, err
 	}
-	bound, err := bindWindowDarwin(ctx, guest, t.description.PID, t.target.WindowID)
+	bound, err := bindExtWindow(ctx, guest, t.description.PID, t.target.WindowID)
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
 		return nil, errors.Join(err, guest.Close(cleanup))
 	}
-	t.queryAX = &windowDarwinAXSession{guest: guest, window: bound.Handle}
+	t.queryAX = &extWindowAXSession{guest: guest, window: bound.Handle}
 	return t.queryAX, nil
 }
 
-func (t *windowDarwinTransport) observeAX(ctx context.Context, action string, input map[string]json.RawMessage) (any, error) {
+func (t *extWindowTransport) observeAX(ctx context.Context, action string, input map[string]json.RawMessage) (any, error) {
 	if t.description.Features.Accessibility != "available" {
-		return nil, windowDarwinError("unavailable", "Accessibility is unavailable for this attachment")
+		return nil, extWindowError("unavailable", "Accessibility is unavailable for this attachment")
 	}
 	var selector *ui.Selector
 	decoder := json.NewDecoder(bytes.NewReader(input["selector"]))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&selector); err != nil || selector == nil || selector.Limit < 0 || selector.Limit > 500 {
-		return nil, windowDarwinError("invalid_request", "Accessibility selector or limit is invalid")
+		return nil, extWindowError("invalid_request", "Accessibility selector or limit is invalid")
 	}
 	if selector.WindowID != "" && selector.WindowID != t.target.WindowID {
-		return nil, windowDarwinError("denied", "Accessibility selector differs from the approved window")
+		return nil, extWindowError("denied", "Accessibility selector differs from the approved window")
 	}
 	session := &t.ax
 	if action == "ui.query" {
@@ -83,14 +83,14 @@ func (t *windowDarwinTransport) observeAX(ctx context.Context, action string, in
 		limit = 50
 	}
 	request := struct {
-		windowDarwinRequest
+		extWindowRequest
 		MaxElements int  `json:"max_elements"`
 		MaxDepth    int  `json:"max_depth"`
 		IncludeText bool `json:"include_text"`
 		TimeoutMS   int  `json:"timeout_ms"`
 	}{
-		windowDarwinRequest: windowDarwinRequest{session.window},
-		MaxElements:         512,
+		extWindowRequest: extWindowRequest{session.window},
+		MaxElements:      512,
 		// Browser document controls sit below several window-level AX containers.
 		MaxDepth:    16,
 		IncludeText: true,
@@ -102,23 +102,23 @@ func (t *windowDarwinTransport) observeAX(ctx context.Context, action string, in
 			Detail     string    `json:"detail"`
 			ObservedAt time.Time `json:"observed_at"`
 		} `json:"status"`
-		Elements []windowDarwinAXElement `json:"elements"`
+		Elements []extWindowAXElement `json:"elements"`
 	}
 	if err := session.guest.Call(ctx, "ax-observe", request, &snapshot); err != nil {
-		return nil, windowDarwinGuestError(err)
+		return nil, extWindowGuestError(err)
 	}
 	session.latest = nil
 	if (snapshot.Status.State != "complete" && snapshot.Status.State != "partial") ||
 		len(snapshot.Elements) < 1 || len(snapshot.Elements) > request.MaxElements {
-		return nil, windowDarwinError("native_failure", "Ext returned an invalid Accessibility observation")
+		return nil, extWindowError("native_failure", "Ext returned an invalid Accessibility observation")
 	}
 	now := time.Now()
 	observedAt := snapshot.Status.ObservedAt
 	if observedAt.IsZero() {
 		observedAt = now.UTC()
 	}
-	receipt := &windowDarwinAXReceipt{
-		id: rand.Text(), expires: now.Add(windowDarwinReceiptTTL), elements: make(map[string]windowDarwinAXElement),
+	receipt := &extWindowAXReceipt{
+		id: rand.Text(), expires: now.Add(extWindowReceiptTTL), elements: make(map[string]extWindowAXElement),
 	}
 	observation := ui.Observation{
 		ID: receipt.id, Target: t.target, ObservedAt: observedAt, ExpiresAt: receipt.expires.UTC(),
@@ -127,8 +127,8 @@ func (t *windowDarwinTransport) observeAX(ctx context.Context, action string, in
 	}
 	seen := make(map[string]bool, len(snapshot.Elements))
 	for _, element := range snapshot.Elements {
-		if !windowDarwinHandlePattern.MatchString(element.Handle) || seen[element.Handle] {
-			return nil, windowDarwinError("native_failure", "Ext returned an invalid Accessibility element handle")
+		if !extWindowHandlePattern.MatchString(element.Handle) || seen[element.Handle] {
+			return nil, extWindowError("native_failure", "Ext returned an invalid Accessibility element handle")
 		}
 		seen[element.Handle] = true
 		role := element.Attributes["AXRole"].text()
@@ -155,7 +155,7 @@ func (t *windowDarwinTransport) observeAX(ctx context.Context, action string, in
 	return observation, nil
 }
 
-func (t *windowDarwinTransport) projectAXElement(id string, element windowDarwinAXElement, role, title, identifier string) ui.Element {
+func (t *extWindowTransport) projectAXElement(id string, element extWindowAXElement, role, title, identifier string) ui.Element {
 	result := ui.Element{
 		ID: id, SurfaceID: t.target.SurfaceID, Role: role, Title: title, Identifier: identifier,
 		Actions: append([]string{}, element.Actions...), SettableAttributes: []string{},
@@ -168,7 +168,7 @@ func (t *windowDarwinTransport) projectAXElement(id string, element windowDarwin
 	}
 	position, size := element.Attributes["AXPosition"], element.Attributes["AXSize"]
 	if position.Kind == "point" && size.Kind == "size" &&
-		windowDarwinFinite(position.X, position.Y, size.Width, size.Height) {
+		extWindowFinite(position.X, position.Y, size.Width, size.Height) {
 		result.Bounds = &ui.Bounds{X: *position.X, Y: *position.Y, Width: *size.Width, Height: *size.Height}
 	}
 	for _, attribute := range []string{"AXValue", "AXEnabled", "AXFocused", "AXSelected", "AXPosition", "AXSize", "AXSelectedTextRange"} {
@@ -179,56 +179,56 @@ func (t *windowDarwinTransport) projectAXElement(id string, element windowDarwin
 	return result
 }
 
-func (t *windowDarwinTransport) mutateAX(ctx context.Context, action string, input map[string]json.RawMessage) (any, error) {
+func (t *extWindowTransport) mutateAX(ctx context.Context, action string, input map[string]json.RawMessage) (any, error) {
 	if t.description.Features.Accessibility != "available" {
-		return nil, windowDarwinError("unavailable", "Accessibility is unavailable for this attachment")
+		return nil, extWindowError("unavailable", "Accessibility is unavailable for this attachment")
 	}
 	observationID, bound := input["observationId"]
 	_, hasTarget := input["target"]
 	if bound != hasTarget {
-		return nil, windowDarwinError("invalid_request", "Accessibility receipt requires both observationId and target")
+		return nil, extWindowError("invalid_request", "Accessibility receipt requires both observationId and target")
 	}
-	id := readWindowDarwinString(input["elementId"])
+	id := readExtWindowString(input["elementId"])
 	if id == "" {
-		return nil, windowDarwinError("invalid_request", "Accessibility elementId is required")
+		return nil, extWindowError("invalid_request", "Accessibility elementId is required")
 	}
 	session := &t.ax
 	if !bound && t.queryAX != nil && (session.latest == nil || session.latest.elements[id].Handle == "") {
 		session = t.queryAX
 	}
 	current := session.latest
-	if current == nil || !time.Now().Before(current.expires) || bound && readWindowDarwinString(observationID) != current.id {
-		return nil, windowDarwinError("stale_reference", "Accessibility observation is expired, foreign, or superseded")
+	if current == nil || !time.Now().Before(current.expires) || bound && readExtWindowString(observationID) != current.id {
+		return nil, extWindowError("stale_reference", "Accessibility observation is expired, foreign, or superseded")
 	}
 	element, found := current.elements[id]
 	if !found {
-		return nil, windowDarwinError("stale_reference", "Accessibility element is outside the latest observation")
+		return nil, extWindowError("stale_reference", "Accessibility element is outside the latest observation")
 	}
-	request := windowDarwinAXElementRequest{windowDarwinRequest{session.window}, element.Handle}
+	request := extWindowAXElementRequest{extWindowRequest{session.window}, element.Handle}
 	output := json.RawMessage(`{"ok":true}`)
 	if action == "ui.action.invoke" {
-		actionName := readWindowDarwinString(input["action"])
+		actionName := readExtWindowString(input["action"])
 		if actionName == "" {
-			return nil, windowDarwinError("invalid_request", "Accessibility action is required")
+			return nil, extWindowError("invalid_request", "Accessibility action is required")
 		}
 		if !slices.Contains(element.Actions, actionName) {
-			return nil, windowDarwinError("denied", "Accessibility action was not reported for the observed element")
+			return nil, extWindowError("denied", "Accessibility action was not reported for the observed element")
 		}
 		if err := session.guest.Call(ctx, "ax-perform", struct {
-			windowDarwinAXElementRequest
+			extWindowAXElementRequest
 			Action string `json:"action"`
 		}{request, actionName}, nil); err != nil {
-			return nil, windowDarwinGuestError(err)
+			return nil, extWindowGuestError(err)
 		}
 		t.publish("ui.action.invoked", "macos-app", contract.DriverMacOSAccessibility,
 			map[string]any{"surfaceId": t.target.SurfaceID, "elementId": id, "action": actionName})
 	} else {
-		attribute := readWindowDarwinString(input["attribute"])
+		attribute := readExtWindowString(input["attribute"])
 		if attribute == "" {
-			return nil, windowDarwinError("invalid_request", "Accessibility attribute is required")
+			return nil, extWindowError("invalid_request", "Accessibility attribute is required")
 		}
 		if !slices.Contains(element.Writable, attribute) {
-			return nil, windowDarwinError("denied", "Accessibility attribute is outside policy or is not writable on this element")
+			return nil, extWindowError("denied", "Accessibility attribute is outside policy or is not writable on this element")
 		}
 		result, err := session.setAX(ctx, request, attribute, input["value"])
 		if err != nil {
@@ -244,31 +244,31 @@ func (t *windowDarwinTransport) mutateAX(ctx context.Context, action string, inp
 	return output, nil
 }
 
-type windowDarwinAXElementRequest struct {
-	windowDarwinRequest
+type extWindowAXElementRequest struct {
+	extWindowRequest
 	Element string `json:"element"`
 }
 
-func (session *windowDarwinAXSession) setAX(ctx context.Context, request windowDarwinAXElementRequest, attribute string, raw json.RawMessage) (json.RawMessage, error) {
-	value, err := makeWindowDarwinAXValue(attribute, raw)
+func (session *extWindowAXSession) setAX(ctx context.Context, request extWindowAXElementRequest, attribute string, raw json.RawMessage) (json.RawMessage, error) {
+	value, err := makeExtWindowAXValue(attribute, raw)
 	if err != nil {
 		return nil, err
 	}
 	attributeRequest := struct {
-		windowDarwinAXElementRequest
+		extWindowAXElementRequest
 		Attribute string `json:"attribute"`
 	}{request, attribute}
 	if err := session.guest.Call(ctx, "ax-set", struct {
-		windowDarwinAXElementRequest
-		Attribute string              `json:"attribute"`
-		Value     windowDarwinAXValue `json:"value"`
+		extWindowAXElementRequest
+		Attribute string           `json:"attribute"`
+		Value     extWindowAXValue `json:"value"`
 	}{request, attribute, value}, nil); err != nil {
-		return nil, windowDarwinGuestError(err)
+		return nil, extWindowGuestError(err)
 	}
 
 	// A successful write retains its dispatch status when readback is unavailable.
 	var result struct {
-		Value *windowDarwinAXValue `json:"value"`
+		Value *extWindowAXValue `json:"value"`
 	}
 	readback := json.RawMessage("null")
 	state := "unknown"
@@ -288,7 +288,7 @@ func (session *windowDarwinAXSession) setAX(ctx context.Context, request windowD
 	}{true, readback, state})
 }
 
-type windowDarwinAXValue struct {
+type extWindowAXValue struct {
 	Kind     string          `json:"kind"`
 	Value    json.RawMessage `json:"value,omitempty"`
 	X        *float64        `json:"x,omitempty"`
@@ -299,19 +299,19 @@ type windowDarwinAXValue struct {
 	Length   *int            `json:"length,omitempty"`
 }
 
-func makeWindowDarwinAXValue(attribute string, raw json.RawMessage) (windowDarwinAXValue, error) {
-	var value windowDarwinAXValue
+func makeExtWindowAXValue(attribute string, raw json.RawMessage) (extWindowAXValue, error) {
+	var value extWindowAXValue
 	var decoded any
 	if json.Unmarshal(raw, &decoded) == nil {
 		switch v := decoded.(type) {
 		case string:
 			if len(v) <= 1<<20 {
-				return windowDarwinAXValue{Kind: "string", Value: raw}, nil
+				return extWindowAXValue{Kind: "string", Value: raw}, nil
 			}
 		case bool:
-			return windowDarwinAXValue{Kind: "boolean", Value: raw}, nil
+			return extWindowAXValue{Kind: "boolean", Value: raw}, nil
 		case float64:
-			return windowDarwinAXValue{Kind: "number", Value: raw}, nil
+			return extWindowAXValue{Kind: "number", Value: raw}, nil
 		case map[string]any:
 			if len(v) != 2 {
 				break
@@ -321,13 +321,13 @@ func makeWindowDarwinAXValue(attribute string, raw json.RawMessage) (windowDarwi
 				x, xOK := v["x"].(float64)
 				y, yOK := v["y"].(float64)
 				if xOK && yOK {
-					value = windowDarwinAXValue{Kind: "point", X: &x, Y: &y}
+					value = extWindowAXValue{Kind: "point", X: &x, Y: &y}
 				}
 			case "AXSize":
 				width, widthOK := v["width"].(float64)
 				height, heightOK := v["height"].(float64)
 				if widthOK && heightOK {
-					value = windowDarwinAXValue{Kind: "size", Width: &width, Height: &height}
+					value = extWindowAXValue{Kind: "size", Width: &width, Height: &height}
 				}
 			case "AXSelectedTextRange":
 				location, locationOK := v["location"].(float64)
@@ -335,7 +335,7 @@ func makeWindowDarwinAXValue(attribute string, raw json.RawMessage) (windowDarwi
 				if locationOK && lengthOK && math.Trunc(location) == location && math.Trunc(length) == length &&
 					location >= 0 && length >= 0 && location+length <= 1_000_000 {
 					start, count := int(location), int(length)
-					value = windowDarwinAXValue{Kind: "range", Location: &start, Length: &count}
+					value = extWindowAXValue{Kind: "range", Location: &start, Length: &count}
 				}
 			}
 			if value.publicJSON() != nil {
@@ -343,17 +343,17 @@ func makeWindowDarwinAXValue(attribute string, raw json.RawMessage) (windowDarwi
 			}
 		}
 	}
-	return windowDarwinAXValue{}, windowDarwinError("invalid_request", "unsupported Accessibility attribute value")
+	return extWindowAXValue{}, extWindowError("invalid_request", "unsupported Accessibility attribute value")
 }
 
-func (v windowDarwinAXValue) text() string {
+func (v extWindowAXValue) text() string {
 	if v.Kind == "string" {
-		return readWindowDarwinString(v.publicJSON())
+		return readExtWindowString(v.publicJSON())
 	}
 	return ""
 }
 
-func (v windowDarwinAXValue) publicJSON() json.RawMessage {
+func (v extWindowAXValue) publicJSON() json.RawMessage {
 	var fields map[string]any
 	switch v.Kind {
 	case "string", "boolean", "number":
@@ -376,11 +376,11 @@ func (v windowDarwinAXValue) publicJSON() json.RawMessage {
 			}
 		}
 	case "point":
-		if windowDarwinFinite(v.X, v.Y) {
+		if extWindowFinite(v.X, v.Y) {
 			fields = map[string]any{"x": *v.X, "y": *v.Y}
 		}
 	case "size":
-		if windowDarwinFinite(v.Width, v.Height) {
+		if extWindowFinite(v.Width, v.Height) {
 			fields = map[string]any{"width": *v.Width, "height": *v.Height}
 		}
 	case "range":
@@ -395,7 +395,7 @@ func (v windowDarwinAXValue) publicJSON() json.RawMessage {
 	return data
 }
 
-func windowDarwinFinite(values ...*float64) bool {
+func extWindowFinite(values ...*float64) bool {
 	for _, value := range values {
 		if value == nil || math.IsNaN(*value) || math.IsInf(*value, 0) {
 			return false

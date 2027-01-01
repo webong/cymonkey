@@ -17,7 +17,7 @@ func TestMacOSExtWindowInspectionDoesNotCreateAnExtHome(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "missing-ext-home")
 	t.Setenv("EXT_HOME", root)
 	inspection := (Adapter{}).InspectEngine(t.Context())
-	if !inspection.Available || contains(inspection.Capabilities, windowDarwinTargetCapability) {
+	if !inspection.Available || contains(inspection.Capabilities, macOSExtWindow.targetCapability) || contains(inspection.Capabilities, windowsExtWindow.targetCapability) {
 		t.Fatalf("inspection advertised the missing Ext adapter: %+v", inspection)
 	}
 	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
@@ -74,8 +74,8 @@ func TestMacOSWindowDiscoveryRequiresBundleApproval(t *testing.T) {
 }
 
 func TestMacOSWindowDiscoveryOmitsGuestHandlesAndDeniesActions(t *testing.T) {
-	window := windowDarwinDescription{Handle: "private", ID: "window:selected", PID: 41, Bounds: windowDarwinBounds{Width: 10, Height: 20}}
-	candidates, err := macOSWindowCandidates([]windowDarwinDescription{window}, 41)
+	window := extWindowDescription{Handle: "private", ID: "window:selected", PID: 41, Bounds: extWindowBounds{Width: 10, Height: 20}}
+	candidates, err := macOSExtWindow.processCandidates([]extWindowDescription{window}, 41)
 	if err != nil || len(candidates) != 1 || candidates[0].WindowID != "window:selected" || candidates[0].SurfaceID != "macos-viewer:window:selected" {
 		t.Fatalf("window candidates = %+v, %v", candidates, err)
 	}
@@ -83,7 +83,7 @@ func TestMacOSWindowDiscoveryOmitsGuestHandlesAndDeniesActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := &macOSWindowDiscovery{description: description}
+	session := &extWindowDiscovery{description: description}
 	output, err := session.Call(t.Context(), sdk.MethodDescribe, nil)
 	if err != nil || strings.Contains(string(output), "private") {
 		t.Fatalf("discovery describe = %s, %v", output, err)
@@ -101,10 +101,10 @@ func TestMacOSWindowDiscoveryOmitsGuestHandlesAndDeniesActions(t *testing.T) {
 	if _, err := session.Call(t.Context(), sdk.MethodDescribe, nil); err == nil {
 		t.Fatal("closed discovery returned a snapshot")
 	}
-	if _, err := macOSWindowCandidates([]windowDarwinDescription{window, window}, 41); err == nil {
+	if _, err := macOSExtWindow.processCandidates([]extWindowDescription{window, window}, 41); err == nil {
 		t.Fatal("duplicate window identities were accepted")
 	}
-	if _, err := macOSWindowCandidates([]windowDarwinDescription{window}, 42); err == nil {
+	if _, err := macOSExtWindow.processCandidates([]extWindowDescription{window}, 42); err == nil {
 		t.Fatal("a different process's window was accepted")
 	}
 }
@@ -127,8 +127,9 @@ func TestNativeViewerReportsEndedExtGuest(t *testing.T) {
 }
 
 func TestMacOSExtWindowAuthorizationBindsTheSelectedWindow(t *testing.T) {
-	transport := &windowDarwinTransport{
-		description: windowDarwinDescription{PID: 40},
+	transport := &extWindowTransport{
+		platform:    macOSExtWindow,
+		description: extWindowDescription{PID: 40},
 		target:      ui.TargetRef{SurfaceID: "macos-viewer:window:selected", WindowID: "window:selected"},
 	}
 	session := &nativeViewerSession{

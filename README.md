@@ -105,7 +105,6 @@ audit events, reviewed packages, and caller-supplied target connections.
 - [Browser packages](docs/browser-augmentation-packages.md)
 - [Browser extension manager](docs/browser-extension-installation.md)
 - [Build a browser extension or a macOS, iOS, Android or Windows host app with Ext's SDKs](.agents/skills/host-app/SKILL.md)
-- [Windows native and WebView2 helper libraries](res/windows-helper/README.md)
 - [Liveframe Canvas workspace connector](pkg/liveframe/README.md)
 - [Use the `cymy` CLI](docs/cymy-cli.md)
 - [Persistent operator API](docs/operator-api.md)

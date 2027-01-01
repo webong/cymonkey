@@ -317,7 +317,8 @@ capture-source selection remain on the device backlog. See
 - [x] Add bounded PCMU playout buffering and silence concealment for missing samples.
 - [x] Implement atomic Mac/Windows named-key mappings and literal Windows text input.
 - [x] Wire mobile native primitives into scoped authenticated Board media sessions.
-- [x] Build the Windows helper and publish a self-contained win-x64 candidate.
+- [x] Build the Windows helper and publish a self-contained win-x64 candidate (since
+  replaced by the `windows-ext-window` driver).
 - [x] Add optional desktop Opus encoding/decoding, bounded reordering and silence concealment.
 - [x] Add separately granted desktop pointer move, atomic click and scroll.
 - [x] Provide reference mobile host sources, iOS extension and Android foreground service.
