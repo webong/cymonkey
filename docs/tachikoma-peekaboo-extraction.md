@@ -17,9 +17,9 @@ model or desktop acceptance. Full upstream feature parity is not claimed.
 | `src/console/inference` (was `res/jangolova/generationkit`), generated from ext's `ext.intelligence.inference/v1` | Neutral messages, generation, streaming, embeddings, speech and validation |
 | `src/console` | Schema-checked tools, selected invocation, one model turn, transcript continuation, bindings and HTTP/MCP presentation |
 | `res/jangolova/displaykit/ui` | Portable UI observations, target identity, action receipts, predicates and bounded read-only waits |
-| `src/console/capture` | Native capture bridge (a frame source for ext's `res/system/capture/media`, which owns image processing, sampling, manifests and video decoding) |
+| `src/console/capture` | Native capture bridge: one bounded PNG frame with its target |
 | `src/board/clipboard` | Clipboard snapshots, conditional writes and Board resource grants |
-| `src/board/audio` | Audio device observation (PCM16/WAV framing is ext's `res/system/capture/media`) |
+| `src/board/audio` | Audio device observation |
 | `github.com/webong/ext/pkg/ext-go/engine/validate/jsonschema` | Shared bounded offline schema validation (ext) |
 | `pkg/content-endpoints` | Explicitly selected HTTP/WebSocket protocols, credentials and native model options |
 | `res/macos-helper` | Native AX, capture, targeted input and clipboard implementation |

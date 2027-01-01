@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/webong/ext/src/ctx/web/artifact/bookmarklet"
+	"cymonkey/src/internal/bookmarklet"
 )
 
 func bookmarkletCommand(args []string, stdout io.Writer) error {

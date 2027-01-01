@@ -11,7 +11,7 @@ import (
 	"reflect"
 	"strings"
 
-	userscripts "github.com/webong/ext/src/ctx/web/artifact/userscript"
+	userscripts "cymonkey/src/internal/userscript"
 )
 
 type userscriptOperatorRequest struct {

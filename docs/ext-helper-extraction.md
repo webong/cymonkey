@@ -65,13 +65,13 @@ The `res/` paths below are upstream ext module paths, not Cymonkey's own
 | Retired module | Replacement | Cymonkey consumers |
 | --- | --- | --- |
 | `ext/res/int` and companion `ext/pkg/ext-go/inference` | None | Cymonkey owns its types and clients, generated from ext's contracts: `src/console/inference`, `src/console/realtime/realtimewire` and `pkg/content-onnx/tensor`. |
-| `ext/res/system` | [`ext/src/ctx/system`](https://github.com/webong/ext/tree/e15cb444b9ef7e1d142ae9333bb558f64aa1973a/src/ctx/system) | Board clipboard/storage and Console media. |
-| `ext/res/web/host` | [`ext/src/ctx/web`](https://github.com/webong/ext/tree/e15cb444b9ef7e1d142ae9333bb558f64aa1973a/src/ctx/web) | Bookmarklets and reviewed userscripts. The browser management and cookie wire is Cymonkey's own (`src/internal/browsermanage/browserwire`), tested against ext's fixtures. |
+| `ext/res/system` | None: Cymonkey's own code | Board clipboard (`src/board/clipboard`) and storage snapshots (`src/board/devices/volumeimage`), and the Console's captured frame. The clipboard's limits are tested against ext's fixtures. |
+| `ext/res/web/host` | None: Cymonkey's own code | Bookmarklets (`src/internal/bookmarklet`), reviewed userscripts (`src/internal/userscript`) and the browser management and cookie wire (`src/internal/browsermanage/browserwire`), all tested against ext's fixtures. |
 
 The plugin contract uses engine 0.9.0; the package store and plugin processes
-use the native C engine through cengine 0.6.0. CTX is pinned to an upstream commit
-because it does not yet have a module tag. No Go imports or selected modules
-remain under the retired paths. Package trust, capability approvals, and
+use the native C engine through cengine 0.6.0. No Go package
+of ext's products (ctx, ctn, cto) is imported, and none remains under the
+retired paths; `src/internal/boundary` checks both. Package trust, capability approvals, and
 coordination remain in the caller. See [native installation and package
 rebuild steps](cymonkey-plugins.md#installing-the-packages).
 

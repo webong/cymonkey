@@ -17,8 +17,8 @@ import (
 
 	"cymonkey/src/internal/engineprovider"
 	"cymonkey/src/internal/orchestrator"
+	userscripts "cymonkey/src/internal/userscript"
 	"cymonkey/src/observation"
-	userscripts "github.com/webong/ext/src/ctx/web/artifact/userscript"
 	"jangolova/devicekit"
 	"jangolova/mobilekit"
 )
