@@ -1,12 +1,11 @@
 ---
 name: host-app
-description: Add Cymonkey features to a macOS, iOS, Android or Windows app using Ext's platform SDKs. Use for scripts and cookies in the app's own web view, sharing a phone's screen or audio with Board, letting Cymonkey operate the app, or sending Apple Events; do not use to operate an app that is already running.
+description: Add Cymonkey features to a browser extension or a macOS, iOS, Android or Windows app using Ext's SDKs. Use for a browser extension that runs userscripts, packages or page features, for scripts and cookies in the app's own web view, sharing a phone's screen or audio with Board, letting Cymonkey operate the app, or sending Apple Events; do not use to operate an app that is already running.
 ---
 
 # Cymonkey host app
 
-Cymonkey ships no macOS, iOS or Android SDK. Ext's platform SDK supplies the
-operating-system work, and the app writes the rest: consent, approval, the
+Cymonkey ships no SDK. Ext's SDK supplies the operating-system or browser work, and the app writes the rest: consent, approval, the
 connection to Cymonkey and its own interface. Do not add a Cymonkey library to
 the app, and do not move the app's policy into Ext.
 
@@ -17,6 +16,7 @@ the app, and do not move the app's policy into Ext.
 | Run reviewed scripts or read cookies in its own web view | [Web views](references/web-views.md) |
 | Share a phone's screen, sound or microphone with Board | [Device media](references/device-media.md) |
 | Let Cymonkey operate the app itself | [App control](references/app-control.md) |
+| Work with Cymonkey from a browser extension | [Browser extensions](references/browser-extensions.md) |
 | Send Apple Events to another Mac app | [App control](references/app-control.md) |
 | Be operated from outside, with no code of its own | Nothing in the app. On macOS use the `macos-ext-window` driver with the `tools` skill |
 | Give Board a computer's sound or pointer | Nothing in the app. Install Ext's `system.audio.*` and `system.pointer.*` packages on the Board host |
@@ -28,6 +28,7 @@ the app, and do not move the app's policy into Ext.
 | iOS | SwiftPM `https://github.com/webong/ext.git`, a bare version tag such as `0.5.0` |
 | macOS | SwiftPM, the same repository, branch `dist/ext-macos` or one of its revisions |
 | Android | `ext-android-<version>.aar` from the `ext-android-v<version>` release |
+| Browser extension | `ext-web-<version>.tgz` from the `ext-web-v<version>` release |
 | Windows | `Ext.Web.Windows`, `Ext.System.Windows` and `Ext.Audio.Windows` from the `ext-windows-v<version>` release |
 
 Pin one version and check the SHA-256 of a downloaded file. Names here were

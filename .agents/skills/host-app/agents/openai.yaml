@@ -1,4 +1,4 @@
 interface:
   display_name: "Cymonkey Host App"
   short_description: "Build app features for Cymonkey on Ext's SDKs"
-  default_prompt: "Use $host-app to add a Cymonkey feature to my macOS, iOS, Android or Windows app with Ext's SDK."
+  default_prompt: "Use $host-app to add a Cymonkey feature to my browser extension or my macOS, iOS, Android or Windows app with Ext's SDK."

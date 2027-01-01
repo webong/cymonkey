@@ -61,8 +61,8 @@ test('engine container package sources and Unity local dependencies exist', asyn
   }
 });
 
-test('no platform SDK of Cymonkey remains beside the Ext ones', async () => {
-  for (const platform of ['macos', 'ios', 'android']) {
+test('no SDK of Cymonkey remains beside the Ext ones', async () => {
+  for (const platform of ['macos', 'ios', 'android', 'browser']) {
     await assert.rejects(access(resolve(root, `res/${platform}-helper`)), `res/${platform}-helper is replaced by Ext's SDK and the host-app skill`);
   }
 });

@@ -215,10 +215,10 @@ objects are untrusted. The page global is never an authentication mechanism.
 
 Cymonkey's CDP/BiDi worker attaches to a caller-owned browser endpoint and
 applies Cymonkey policy before dispatch. A consuming extension may instead
-use the [browser helper library](../res/browser-helper/README.md) with its
-own browser APIs, UI, and authenticated control channel. The optional
+use [Ext's `ext-web` library](../.agents/skills/host-app/references/browser-extensions.md)
+with its own browser APIs, UI, and authenticated control channel. The optional
 [extension control protocol](browser-extension-control.md) remains available
-as a library contract.
+as a contract.
 
 ## Policy requirements
 
@@ -239,8 +239,9 @@ as a library contract.
 
 ## Browser extension libraries
 
-`res/browser-helper` contains composable browser APIs, extension management,
-and userscript validation and registration helpers.
+Cymonkey ships no browser library. Ext's `ext-web` has the browser APIs, and the
+[host-app skill](../.agents/skills/host-app/references/browser-extensions.md) says what
+an extension adds to work with Cymonkey.
 An integrating extension chooses its own framework, manifest, package assets,
 permissions, and installation flow. Cymonkey's host side runs trusted
 ext browser adapters to inspect, prepare, and guide installation of

@@ -41,21 +41,19 @@ must not be included accidentally when staging augmentation work.
 
 ## Reproduce
 
-Build the CLI and browser library first:
+Build the CLI first:
 
 ```sh
 go build -o .cache/cymy-augmentation ./src
-npm run test:browser-helper
 go test ./src ./src/internal/provider
 go test ./src/board/display/...
 ```
 
-For bookmarklet and web-host fixtures, set `CYMONKEY_BROWSER_BIN` to Chrome or
+For bookmarklet fixtures, set `CYMONKEY_BROWSER_BIN` to Chrome or
 Firefox's executable. Set `CYMONKEY_BROWSER_PRODUCT=firefox` for Firefox:
 
 ```sh
 CYMONKEY_CYMY_BIN="$PWD/.cache/cymy-augmentation" npm run test:bookmarklets:live
-npm run test:augmentation:live
 ```
 
 For Chrome userscripts, set `CYMONKEY_CHROME_BIN` if it differs from the fixture

@@ -1,13 +1,17 @@
 # Browser augmentation packages
 
-Cymonkey supplies contracts and libraries for browser augmentations. A
+Cymonkey supplies contracts and packages for browser augmentations. A
 consuming extension or application chooses the packages it reviews, includes
 their assets in its own build, declares browser permissions, and owns its UI.
 
 | Library | Role |
 | --- | --- |
-| [`@cymonkey/browser-helper`](../res/browser-helper/README.md) | Scoped browser API operations, extension management, userscript validation and registration, reviewed catalog, approvals, policy/audit gate, tab and engine routing, mounting, page runtime and bridge, sandbox handshake, extension cookie export, and optional control/media integrations. |
 | [`res/windows-helper`](../res/windows-helper/README.md) | Go desktop helper plus a .NET WebView2 library for approved document scripts and unpacked extension management in an app-owned profile. |
+
+An extension takes its browser mechanisms from Ext's `ext-web`. The host-app skill's
+[browser extension guide](../.agents/skills/host-app/references/browser-extensions.md)
+says what the extension writes itself: approval, mounting a package and the control
+connection.
 
 Scripts and cookies in an app's own web view come from Ext's platform SDKs. The
 [host-app skill](../.agents/skills/host-app/SKILL.md) covers the calls and the
@@ -22,39 +26,21 @@ a bookmark URL or a draggable installation page and imports existing bookmarklet
 URLs for review. Bookmarklets run through the browser's ordinary page execution;
 they do not need an extension or a running operator.
 
-## Lifecycle verification
+## Lifecycle
 
-The runtime host serializes mount, action and unmount for each augmentation.
-Unmount waits for earlier actions; competing cleanup requests cannot run the
-same cleanup twice. A failed cleanup leaves the runtime registered for retry.
-Factories must release partially-created resources when they throw. Callbacks
-must settle, and must not await calls back into the same augmentation's queue.
-Independent augmentations can proceed concurrently.
-
-`npm run test:browser-helper` covers ownership, approval scope/replay, lifecycle
-races and cleanup retries. `npm run test:augmentation:live` runs the library in
-a disposable real browser with a consuming web-host fixture: approval/denial,
-mount, DOM change, events, unmount, remount and reload. Set
-`CYMONKEY_BROWSER_BIN` and optionally `CYMONKEY_BROWSER_PRODUCT=firefox`.
-This fixture supplies routing and reviewed assets; it does not certify a
-third-party extension's privileged APIs or UI. Real extension fixtures, Safari
-execution and signed bundle distribution remain separate integration work.
+An extension runs the mount, the actions and the unmount of one augmentation one after
+another, so an unmount waits for earlier actions and cleanup runs once. A failed cleanup
+leaves the runtime in place for another try. Factories must release what they created
+when they throw. Callbacks must settle, and must not await calls back into the same
+augmentation. Independent augmentations can proceed at the same time.
 
 ## Integrating extension
 
-An extension can bundle reviewed files below `augmentations/<owner>/`, then
-provide its own `storage`, `scripting`, `tabs`, and `declarativeNetRequest`
-APIs to the browser adapter. The adapter scopes script IDs, file paths,
-storage keys, and network-rule ownership. The catalog validates an explicit
-registry and package manifests before mounting. Approvals bind the package,
-revision, augmentation, target, origin, and permissions.
-
-The integrating extension supplies authenticated caller identity, browser
-manifest permissions, approval UI, content-script entrypoints, any sandbox
-iframe, and any offscreen camera implementation. The browser adapter provides
-controllers and protocols for these, not an installable extension. Page bridge
-responses must stay page-safe, and the consuming host must authorize userscript
-port identities before routing actions.
+An extension bundles the files it reviewed and lists the packages it accepts. It binds
+each approval to the package, revision, augmentation, target, origin and permissions.
+It also supplies the caller's authenticated identity, manifest permissions, approval UI,
+content scripts, any sandbox page and any offscreen camera. What it exposes to a page
+must be safe for any script on that page.
 
 Three.js and Camera Kit remain optional runtime libraries. A consuming
 extension decides whether and how to bundle them; Cymonkey does not create a

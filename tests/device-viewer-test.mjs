@@ -13,13 +13,8 @@ globalThis.document = {hidden: false, ...track(listeners.document)};
 const sent = [];
 globalThis.fetch = async (url, init) => { sent.push({url, body: JSON.parse(init.body), keepalive: init.keepalive}); return {ok: true, json: async () => ({output: []})}; };
 
-const {DeviceViewer} = await import('../dist/index.js');
-const {DeviceViewer: subpathViewer} = await import('../dist/device-viewer.js');
+const {DeviceViewer} = await import('../etc/device-hosts/viewer/device-viewer.js');
 const video = () => ({srcObject: 'stream'});
-
-test('device viewer is exported from the root and its own entry point', () => {
-  assert.equal(DeviceViewer, subpathViewer);
-});
 
 test('device viewer accepts only a same-origin session endpoint', () => {
   assert.throws(() => new DeviceViewer({url: 'https://other.test/v1/device-viewer/ab12', token: 't', video: video()}), /same-origin/);
