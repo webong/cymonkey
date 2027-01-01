@@ -65,12 +65,17 @@ func TestExtProviderYOLOParity(t *testing.T) {
 		},
 	}
 	device := os.Getenv("CYMONKEY_CONTENT_EXT_DEVICE")
+	values := map[string]string{}
+	if library := os.Getenv("CYMONKEY_CONTENT_EXT_LIBRARY"); library != "" {
+		values["library"] = library
+	}
 	extSettings := func(boxes int) map[string]string {
 		return map[string]string{"extProvider": string(parityJSON(t, map[string]any{
 			"packageRoot":   packageRoot,
 			"packageID":     packageID,
 			"packageDigest": packageDigest,
 			"device":        device,
+			"values":        values,
 			"inputShape":    []int{1, 3, height, width},
 			"outputShape":   []int{1, 84, boxes},
 		}))}
