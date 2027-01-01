@@ -37,13 +37,25 @@ func (c extProviderConfig) validate() error {
 	if len(c.InputShape) != 4 || c.InputShape[0] != 1 || c.InputShape[1] != 3 || !boundedTensorShape(c.InputShape) {
 		return errors.New("extProvider inputShape must be a bounded fixed [1,3,height,width] shape")
 	}
-	if len(c.OutputShape) != 3 || c.OutputShape[0] != 1 || min(c.OutputShape[1], c.OutputShape[2]) <= 4 || !boundedTensorShape(c.OutputShape) {
-		return errors.New("extProvider outputShape must be a bounded fixed batch-one YOLO detection shape")
+	if !validOutputShape(c.OutputShape) {
+		return errors.New("extProvider outputShape must be a bounded batch-one YOLO detection shape, with 0 for a number of boxes that varies")
 	}
 	if !tensor.ValidDevice(c.Device) {
 		return fmt.Errorf("extProvider device %q is not cpu, gpu, npu or neuralEngine", c.Device)
 	}
 	return nil
+}
+
+func validOutputShape(shape []int) bool {
+	if len(shape) != 3 || shape[0] != 1 {
+		return false
+	}
+	boxes := slices.Index(shape, 0)
+	if boxes < 0 {
+		return min(shape[1], shape[2]) > 4 && boundedTensorShape(shape)
+	}
+	// The channels, 4 box values and the class scores, are the other dimension.
+	return shape[3-boxes] > 4 && boundedTensorShape([]int{shape[3-boxes]})
 }
 
 func boundedTensorShape(shape []int) bool {
@@ -215,7 +227,7 @@ func (s *extTensorSession) infer(ctx context.Context, values []float32) ([]float
 		return nil, fmt.Errorf("Ext model returned %d tensors, want one YOLO output", len(response.Outputs))
 	}
 	output := response.Outputs[0]
-	if !slices.Equal(output.Shape, s.outputShape) {
+	if !slices.EqualFunc(output.Shape, s.outputShape, func(got, want int) bool { return got == want || want == 0 }) {
 		return nil, fmt.Errorf("Ext model returned shape %v, want %v", output.Shape, s.outputShape)
 	}
 	return output.Float32(), nil
