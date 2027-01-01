@@ -90,28 +90,39 @@ func TestWindowsDiscoveryCoversEveryProcessOfTheExecutable(t *testing.T) {
 		}
 		return "", errors.New("gone")
 	}
+	title := "Notes — résumé.txt"
 	guest := &extWindowTestGuest{call: func(op string, payload json.RawMessage, out any) error {
 		var request struct {
-			PID int `json:"pid"`
+			PID           int  `json:"pid"`
+			IncludeTitles bool `json:"include_titles"`
 		}
-		if op != "discover" || json.Unmarshal(payload, &request) != nil {
+		if op != "discover" || json.Unmarshal(payload, &request) != nil || !request.IncludeTitles {
 			t.Fatalf("unexpected %s %s", op, payload)
 		}
 		windows := []extWindowDescription{}
 		if request.PID != 42 {
 			window := wdTestDescription()
 			window.PID, window.ID = request.PID, "window:"+string(rune('a'+request.PID-41))
+			if request.PID == 41 {
+				window.Title = title
+			}
 			windows = append(windows, window)
 		}
 		return extWindowTestResponse(t, out, map[string]any{"windows": windows})
 	}}
 	found, err := platform.candidates(t.Context(), guest, "app.exe", []int{41, 42, 43, 44})
 	if err != nil || len(found) != 2 || found[0].ProcessID != 41 || found[1].ProcessID != 43 ||
-		found[0].SurfaceID != "windows-viewer:window:a" || found[1].WindowID != "window:c" {
+		found[0].SurfaceID != "windows-viewer:window:a" || found[1].WindowID != "window:c" ||
+		found[0].Title != title || found[1].Title != "" {
 		t.Fatalf("candidates = %+v, %v", found, err)
 	}
 	if _, err := platform.candidates(t.Context(), guest, "app.exe", []int{44}); err == nil {
 		t.Fatal("another program's windows were listed for the chosen process")
+	}
+	for _, title = range []string{"two\nlines", strings.Repeat("a", 1025)} {
+		if _, err := platform.candidates(t.Context(), guest, "app.exe", []int{41}); err == nil {
+			t.Fatalf("accepted the title %.20q", title)
+		}
 	}
 }
 

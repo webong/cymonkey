@@ -46,6 +46,7 @@ type extWindowDescription struct {
 	PID      int               `json:"pid"`
 	Bounds   extWindowBounds   `json:"bounds"`
 	Features extWindowFeatures `json:"features"`
+	Title    string            `json:"title,omitempty"`
 }
 
 type extWindowFeatures struct {
@@ -100,7 +101,7 @@ func bindExtWindow(ctx context.Context, guest extWindowGuest, pid int, windowID 
 	if guest == nil || pid < 1 || pid > math.MaxInt32 || !strings.HasPrefix(windowID, "window:") || windowID == "window:" {
 		return extWindowDescription{}, extWindowError("invalid_request", "a positive PID and an approved Ext window ID are required")
 	}
-	candidates, err := discoverExtWindow(ctx, guest, pid)
+	candidates, err := discoverExtWindow(ctx, guest, pid, false)
 	if err != nil {
 		return extWindowDescription{}, err
 	}
@@ -127,14 +128,17 @@ func bindExtWindow(ctx context.Context, guest extWindowGuest, pid int, windowID 
 	return bound, nil
 }
 
-func discoverExtWindow(ctx context.Context, guest extWindowGuest, pid int) ([]extWindowDescription, error) {
+// discoverExtWindow lists a process's windows. Titles are for a person choosing one:
+// a guest that can't give them leaves them out.
+func discoverExtWindow(ctx context.Context, guest extWindowGuest, pid int, titles bool) ([]extWindowDescription, error) {
 	var result struct {
 		Windows []extWindowDescription `json:"windows"`
 	}
 	err := guest.Call(ctx, "discover", struct {
-		PID   int `json:"pid"`
-		Limit int `json:"limit"`
-	}{pid, 256}, &result)
+		PID           int  `json:"pid"`
+		Limit         int  `json:"limit"`
+		IncludeTitles bool `json:"include_titles,omitempty"`
+	}{pid, 256, titles}, &result)
 	return result.Windows, extWindowGuestError(err)
 }
 

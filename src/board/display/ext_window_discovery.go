@@ -8,11 +8,16 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"jangolova/displaykit/sdk"
 )
+
+// Ext's session contract bounds a title to this many bytes, on one line.
+const extWindowTitleLimit = 1024
 
 type extWindowCandidate struct {
 	WindowID  string `json:"windowId"`
@@ -20,6 +25,8 @@ type extWindowCandidate struct {
 	// A Windows application can have windows in several processes.
 	ProcessID int             `json:"processId,omitempty"`
 	Bounds    extWindowBounds `json:"bounds"`
+	// Title is the application's own text. It helps a person choose and identifies nothing.
+	Title string `json:"title,omitempty"`
 }
 
 func (p *extWindowPlatform) discover(ctx context.Context, request NativeWindowDiscoveryOptions, policy PolicyLimits) (sdk.EngineInstance, error) {
@@ -71,7 +78,7 @@ func (p *extWindowPlatform) discover(ctx context.Context, request NativeWindowDi
 func (p *extWindowPlatform) candidates(ctx context.Context, guest extWindowGuest, app string, pids []int) ([]extWindowCandidate, error) {
 	candidates := []extWindowCandidate{}
 	for _, pid := range pids {
-		windows, err := discoverExtWindow(ctx, guest, pid)
+		windows, err := discoverExtWindow(ctx, guest, pid, true)
 		if err != nil {
 			return nil, err
 		}
@@ -100,11 +107,14 @@ func (p *extWindowPlatform) processCandidates(windows []extWindowDescription, pi
 		if window.PID != pid || !validExtWindowID(window.ID) || window.Bounds.Width < 1 || window.Bounds.Height < 1 {
 			return nil, extWindowError("native_failure", fmt.Sprintf("Ext returned an invalid window for the approved %s application", p.name))
 		}
+		if len(window.Title) > extWindowTitleLimit || strings.ContainsFunc(window.Title, unicode.IsControl) {
+			return nil, extWindowError("native_failure", fmt.Sprintf("Ext returned an invalid %s window title", p.name))
+		}
 		if _, exists := seen[window.ID]; exists {
 			return nil, extWindowError("native_failure", fmt.Sprintf("Ext returned duplicate %s window IDs", p.name))
 		}
 		seen[window.ID] = struct{}{}
-		candidate := extWindowCandidate{WindowID: window.ID, SurfaceID: p.surfacePrefix() + window.ID, Bounds: window.Bounds}
+		candidate := extWindowCandidate{WindowID: window.ID, SurfaceID: p.surfacePrefix() + window.ID, Bounds: window.Bounds, Title: window.Title}
 		if p != macOSExtWindow {
 			candidate.ProcessID = pid
 		}
