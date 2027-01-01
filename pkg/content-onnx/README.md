@@ -98,8 +98,20 @@ for that exact model. Use the host library from Cymonkey's normal Ext engine
 installation. The provider probes the configured graph during model inspection
 and checks the returned tensor shape before decoding each inference result.
 
+Use the local path when you need something the Ext provider doesn't have:
+
+- **Acceleration.** The Ext provider runs on the CPU.
+- **Dynamic shapes.** It refuses a model whose output shape isn't fixed.
+- **macOS.** Its library runs on Windows and Linux only.
+- **Many frames a second.** It checks and loads the model again for every call.
+
+On 2027-01-01 both paths gave the same five detections, with no difference in confidence or
+boxes, for a 640x640 `yolo11n` export and Ultralytics' `bus.jpg`. That was ONNX Runtime 1.31.0
+on the CPU of an Apple silicon Mac, in an arm64 Linux container.
+
 The opt-in parity test exercises both provider paths against the same model
-and image. It expects a YOLO export with the shapes above. Set the paths to a
+and image. It expects a YOLO export with the shapes above, or the height and width in
+`CYMONKEY_CONTENT_ONNX_SIZE`, such as `640x640`. Set the paths to a
 compatible sealed provider and the same CPU runtime used by the local path.
 
 ```sh

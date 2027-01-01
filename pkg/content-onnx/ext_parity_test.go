@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -30,6 +31,12 @@ func TestExtProviderYOLOParity(t *testing.T) {
 	packageDigest := os.Getenv("CYMONKEY_CONTENT_EXT_PACKAGE_DIGEST")
 	if packageID == "" || packageDigest == "" {
 		t.Fatal("CYMONKEY_CONTENT_EXT_PACKAGE_ID and CYMONKEY_CONTENT_EXT_PACKAGE_DIGEST are required")
+	}
+	height, width := 480, 640
+	if size := os.Getenv("CYMONKEY_CONTENT_ONNX_SIZE"); size != "" {
+		if _, err := fmt.Sscanf(size, "%dx%d", &height, &width); err != nil || height%32 != 0 || width%32 != 0 {
+			t.Fatalf("CYMONKEY_CONTENT_ONNX_SIZE = %q, want HEIGHTxWIDTH in multiples of 32", size)
+		}
 	}
 	pixels, err := os.ReadFile(imagePath)
 	if err != nil {
@@ -60,8 +67,8 @@ func TestExtProviderYOLOParity(t *testing.T) {
 		"packageRoot":   packageRoot,
 		"packageID":     packageID,
 		"packageDigest": packageDigest,
-		"inputShape":    []int{1, 3, 480, 640},
-		"outputShape":   []int{1, 84, 6300},
+		"inputShape":    []int{1, 3, height, width},
+		"outputShape":   []int{1, 84, height * width * 21 / 1024}, // one box a cell at strides 8, 16 and 32
 	})
 
 	t.Chdir(t.TempDir())
