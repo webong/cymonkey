@@ -19,7 +19,7 @@ import (
 	"cymonkey/src/internal/orchestrator"
 	"cymonkey/src/internal/paths"
 	"cymonkey/src/internal/targetconn"
-	userscripts "github.com/webong/ext/src/ctx/web/artifact/userscript"
+	userscripts "cymonkey/src/internal/userscript"
 )
 
 func enginesCommand(args []string, registryFactory RegistryFactory) error {

@@ -1,6 +1,4 @@
 // Package capture binds the Console to a native viewer's host-bound surface.
-// Frame sampling, change detection, crop, annotation, contact sheets and video
-// sampling are ext's res/system/capture/media; a Bridge is a media.FrameSource.
 package capture
 
 import (
@@ -13,12 +11,15 @@ import (
 	"image"
 	"image/png"
 	"time"
-
-	"github.com/webong/ext/src/ctx/system/capture/media"
 )
 
-// Frame is ext's captured frame.
-type Frame = media.Frame
+// Frame is one encoded image with the target and coordinate system it was captured from.
+type Frame struct {
+	Data            []byte
+	ObservedAt      time.Time
+	Target          string
+	CoordinateSpace string
+}
 
 type Caller interface {
 	Call(context.Context, string, json.RawMessage) (json.RawMessage, error)
@@ -83,8 +84,6 @@ func (b Bridge) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	return result, nil
 }
-
-var _ media.FrameSource = Bridge{}
 
 func (b Bridge) Capture(ctx context.Context) (Frame, error) {
 	s, err := b.Snapshot(ctx)

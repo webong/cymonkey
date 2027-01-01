@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"cymonkey/src/internal/orchestrator"
-	userscripts "github.com/webong/ext/src/ctx/web/artifact/userscript"
+	userscripts "cymonkey/src/internal/userscript"
 )
 
 type userscriptCallerFixture struct{ calls []json.RawMessage }

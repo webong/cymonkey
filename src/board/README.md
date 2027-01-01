@@ -202,24 +202,18 @@ enforce that. Run `go test ./src/board/...` from the repository root.
 
 ## Capture and clipboard SDKs
 
-ext's `res/system/capture/media` provides bounded PNG processing and read-only
-sampling over a caller-supplied frame source: digest/metadata manifests,
-changed-region detection, heartbeat retention, crop, element-box annotation,
-contact sheets, `SampleVideo` with a borrowed decoder, and `Around` for evidence
-around one caller-selected operation. `console/capture.Bridge` borrows a native
-capture caller and is a `media.FrameSource`. Storage, codec and target
-ownership stay with the host.
+`console/capture.Bridge` borrows a native capture caller and returns one bounded PNG frame with its
+target. Storage, codec and target ownership stay with the host.
 
-`board/clipboard.NewProvider` adapts a host-supplied ext clipboard backend
-(`res/system/capture/clipboard`) to explicit
+`board/clipboard.NewProvider` adapts a host-supplied clipboard backend to explicit
 Board capabilities/resources. Read returns finite content; describe returns
 metadata. Write/clear require the observed generation. Restoration is another
 explicit write. Atomicity against other processes depends on the backend; macOS
 uses change-count checks and cannot guarantee an atomic cross-process operation.
 Board action JSON remains limited to 64 KiB.
 
-PCM16 and WAV framing (`WAV`, `ReadWAV`) and storage snapshot export/restore
-come from ext's `res/system` (`capture/media` and `device/image`).
+The clipboard's limits are ext's, held to a copy of its fixtures (`clipboard/testdata`). Storage
+snapshots are exported and restored by `devices/volumeimage`.
 
 See [feature extraction](../../docs/tachikoma-peekaboo-extraction.md) for native
 byte limits and independent clipboard/viewer grants.

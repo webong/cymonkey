@@ -1,6 +1,6 @@
 // Package clipboard exposes bounded clipboard access through explicit Board
-// grants. The clipboard model, limits and checks are ext's
-// res/system/capture/clipboard; native implementations belong to
+// grants. Its model, limits and checks are ext's ext.system.clipboard, held to a
+// copy of ext's fixtures (testdata); native implementations belong to
 // caller-selected runtime packages.
 package clipboard
 
@@ -12,8 +12,6 @@ import (
 
 	"jangolova/devicekit"
 	"jangolova/devicekit/device"
-
-	sysclipboard "github.com/webong/ext/src/ctx/system/capture/clipboard"
 )
 
 const (
@@ -21,21 +19,6 @@ const (
 	Read     devicekit.Capability = "clipboard.read"
 	Write    devicekit.Capability = "clipboard.write"
 	Clear    devicekit.Capability = "clipboard.clear"
-)
-
-// ErrChanged is ext's compare-and-swap failure: the generation moved on.
-var ErrChanged = sysclipboard.ErrChanged
-
-type (
-	Representation = sysclipboard.Representation
-	Item           = sysclipboard.Item
-	Snapshot       = sysclipboard.Snapshot
-	WriteRequest   = sysclipboard.WriteRequest
-	Receipt        = sysclipboard.Receipt
-	// Backend must serialize operations and compare ExpectedGeneration
-	// directly before changing the native clipboard. Restoration is another
-	// explicit write.
-	Backend = sysclipboard.Backend
 )
 
 type Options struct {
@@ -49,13 +32,11 @@ type Options struct {
 // NewProvider borrows a backend. Closing a Board attachment never clears,
 // restores or closes the system clipboard. Every write supplies the observed
 // generation; atomicity against other processes depends on the native backend.
-// Board grants decide which capabilities a session may call, so the ext
-// clipboard policy allows both reads and writes.
 func NewProvider(backend Backend, options Options) (*device.Provider, error) {
 	if options.ProviderID == "" || options.DeviceID == "" || options.ResourceID == "" {
 		return nil, errors.New("clipboard needs a backend, IDs, byte ceiling and allowed formats")
 	}
-	board, err := sysclipboard.New(backend, sysclipboard.Policy{MaxBytes: options.MaxBytes, AllowedFormats: options.Formats, AllowRead: true, AllowWrite: true})
+	board, err := New(backend, Policy{MaxBytes: options.MaxBytes, AllowedFormats: options.Formats})
 	if err != nil {
 		return nil, fmt.Errorf("clipboard needs a backend, IDs, byte ceiling and allowed formats: %w", err)
 	}
@@ -132,8 +113,6 @@ func NewProvider(backend Backend, options Options) (*device.Provider, error) {
 
 // Bridge borrows an authenticated native caller. The resource is fixed
 // by the host; the provider passes its selected byte ceiling for each call.
-// The native helper protocol has no generation-only call, so Generation is
-// unsupported; Board never calls it.
 type Caller interface {
 	Call(context.Context, string, json.RawMessage) (json.RawMessage, error)
 }
@@ -149,7 +128,7 @@ func (b Bridge) call(ctx context.Context, name string, input map[string]any, out
 		return errors.New("clipboard bridge is unconfigured")
 	}
 	limit, ok := input["maxBytes"].(int64)
-	if !ok || limit <= 0 || limit > sysclipboard.MaxPolicyBytes {
+	if !ok || limit <= 0 || limit > MaxPolicyBytes {
 		return errors.New("invalid clipboard byte ceiling")
 	}
 	input["resourceId"] = b.ResourceID
@@ -168,10 +147,6 @@ func (b Bridge) call(ctx context.Context, name string, input map[string]any, out
 		return fmt.Errorf("decode native clipboard: %w", err)
 	}
 	return nil
-}
-
-func (Bridge) Generation(context.Context) (string, error) {
-	return "", errors.New("the native clipboard bridge has no generation-only call")
 }
 
 func (b Bridge) Read(ctx context.Context, limit int64, _ []string) (Snapshot, error) {
