@@ -1,6 +1,6 @@
 Unmodified copies of ext's model contracts:
 
-| Directory | Source in webong/ext at `99b12b15573d3b877b873c31fb1b8fd5426a55f5` |
+| Directory | Source in webong/ext at `77634a82d4e72f9ba242af7bb5a0654289fb5fb2` |
 | --- | --- |
 | `src/console/inference/testdata/v1` | `tests/fixtures/intelligence/inference/v1` |
 | `src/console/realtime/realtimewire/testdata/v1` | `tests/fixtures/intelligence/realtime/v1` |

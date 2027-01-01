@@ -63,10 +63,12 @@ func TestExtProviderYOLOParity(t *testing.T) {
 			Artifacts:    []contentkit.ModelArtifact{{Role: "yolo", File: filepath.Base(modelPath), SHA256: modelDigest}},
 		},
 	}
+	device := os.Getenv("CYMONKEY_CONTENT_EXT_DEVICE")
 	extProvider := parityJSON(t, map[string]any{
 		"packageRoot":   packageRoot,
 		"packageID":     packageID,
 		"packageDigest": packageDigest,
+		"device":        device,
 		"inputShape":    []int{1, 3, height, width},
 		"outputShape":   []int{1, 84, height * width * 21 / 1024}, // one box a cell at strides 8, 16 and 32
 	})

@@ -54,8 +54,8 @@ func Verb(operation string) string {
 	return ""
 }
 
-// RequestEnvelope is an operation's request as it travels. Every verb but observe
-// carries a claim, the host's ID of the work.
+// RequestEnvelope is an operation's request as it travels. To execute takes a claim,
+// the host's ID of the work; to verify may have one; to observe or prepare has none.
 type RequestEnvelope[Data any] struct {
 	APIVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
@@ -66,10 +66,10 @@ type RequestEnvelope[Data any] struct {
 }
 
 // NewRequest puts an operation's request in its envelope. A request that only
-// observes leaves the claim out.
+// observes or prepares leaves the claim out.
 func NewRequest[Data any](operation, claim string, data Data) RequestEnvelope[Data] {
 	verb := Verb(operation)
-	if verb == "observe" {
+	if verb == "observe" || verb == "prepare" {
 		claim = ""
 	}
 	return RequestEnvelope[Data]{APIVersion: EnvelopeVersion, Kind: "request", Verb: verb, Capability: Protocol, Claim: claim, Data: &data}
@@ -83,7 +83,7 @@ func (r RequestEnvelope[Data]) Open(operation string) (data Data, err error) {
 		return data, fmt.Errorf("%w: not a request for %q", ErrEnvelope, operation)
 	case r.Capability != Protocol:
 		return data, fmt.Errorf("%w: capability %q is not %s", ErrEnvelope, r.Capability, Protocol)
-	case (verb == "observe") != (r.Claim == "") || len(r.Claim) > 1024 || strings.ContainsFunc(r.Claim, func(c rune) bool { return c < 0x20 || c == 0x7f }):
+	case verb == "execute" && r.Claim == "" || (verb == "observe" || verb == "prepare") && r.Claim != "" || len(r.Claim) > 1024 || strings.ContainsFunc(r.Claim, func(c rune) bool { return c < 0x20 || c == 0x7f }):
 		return data, fmt.Errorf("%w: claim", ErrEnvelope)
 	}
 	return *r.Data, nil
@@ -106,7 +106,7 @@ func NewResponse[Data any](operation string, data Data) ResponseEnvelope[Data] {
 
 // Open returns the data of a result of the operation.
 func (r ResponseEnvelope[Data]) Open(operation string) (data Data, err error) {
-	if verb := Verb(operation); r.APIVersion != EnvelopeVersion || r.Kind != "response" || verb == "" || r.Verb != verb || r.Outcome != "ok" || r.Data == nil {
+	if verb := Verb(operation); r.APIVersion != EnvelopeVersion || r.Kind != "response" || verb == "" || r.Verb != verb || r.Data == nil || r.Outcome != "ok" {
 		return data, fmt.Errorf("%w: not a result of %q", ErrEnvelope, operation)
 	}
 	return *r.Data, nil
