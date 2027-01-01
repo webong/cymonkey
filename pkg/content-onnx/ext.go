@@ -26,6 +26,7 @@ type extProviderConfig struct {
 	PackageDigest string `json:"packageDigest"`
 	InputShape    []int  `json:"inputShape"`
 	OutputShape   []int  `json:"outputShape"`
+	Device        string `json:"device"`
 }
 
 func (c extProviderConfig) validate() error {
@@ -38,6 +39,9 @@ func (c extProviderConfig) validate() error {
 	}
 	if len(c.OutputShape) != 3 || c.OutputShape[0] != 1 || min(c.OutputShape[1], c.OutputShape[2]) <= 4 || !boundedTensorShape(c.OutputShape) {
 		return errors.New("extProvider outputShape must be a bounded fixed batch-one YOLO detection shape")
+	}
+	if !tensor.ValidDevice(c.Device) {
+		return fmt.Errorf("extProvider device %q is not cpu, gpu, npu or neuralEngine", c.Device)
 	}
 	return nil
 }
@@ -58,6 +62,7 @@ type extTensorSession struct {
 	modelRoot   string
 	inputShape  []int
 	outputShape []int
+	device      string
 }
 
 // The private store contains only the approved model, so this transport
@@ -74,6 +79,9 @@ func startExtEngine(ctx context.Context, config engineConfig) (*onnxEngine, erro
 	engine := &onnxEngine{
 		id: config.id, confidence: config.confidence, iou: config.iou,
 		evidence: fmt.Sprintf("onnx:%s;ext=%s", filepath.Base(config.modelPath), selected.PackageID),
+	}
+	if selected.Device != "" {
+		engine.evidence += ";device=" + selected.Device
 	}
 	if err := engine.resolveTensorLayout(asInt64(selected.InputShape), asInt64(selected.OutputShape)); err != nil {
 		return nil, fmt.Errorf("Ext model tensor layout: %w", err)
@@ -118,7 +126,7 @@ func startExtEngine(ctx context.Context, config engineConfig) (*onnxEngine, erro
 	}
 	engine.ext = &extTensorSession{
 		process: proc, modelRoot: root,
-		inputShape: selected.InputShape, outputShape: selected.OutputShape,
+		inputShape: selected.InputShape, outputShape: selected.OutputShape, device: selected.Device,
 	}
 	return engine, nil
 }
@@ -198,7 +206,7 @@ func (s *extTensorSession) infer(ctx context.Context, values []float32) ([]float
 		return nil, fmt.Errorf("build Ext input tensor: %w", err)
 	}
 	response, err := tensor.Infer(ctx, s.process, tensor.InferRequest{
-		Root: s.modelRoot, Reference: extModelReference, Inputs: []tensor.Tensor{input},
+		Root: s.modelRoot, Reference: extModelReference, Inputs: []tensor.Tensor{input}, Device: s.device,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("run Ext model inference: %w", err)

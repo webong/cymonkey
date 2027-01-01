@@ -88,8 +88,10 @@ adapters:
 
 Use the tensor shapes from the chosen export. This path supports one fixed
 batch-one NCHW float32 image input and one fixed float32 YOLO output, with a
-16 MiB tensor limit per direction. The standard Ext ONNX guest uses CPU on
-Windows and Linux. The original `runtimeLibrary` and `executionProviders`
+16 MiB tensor limit per direction. Add `"device"` to choose where the model runs:
+`cpu`, `gpu`, `npu` or `neuralEngine`. Without it the provider decides. A provider
+that can't use the device refuses the model when it is installed, and never runs it
+elsewhere instead. The original `runtimeLibrary` and `executionProviders`
 settings select the local path for dynamic shapes and accelerated inference.
 
 Cymonkey verifies the package against the configured digest, stages the
@@ -100,18 +102,25 @@ and checks the returned tensor shape before decoding each inference result.
 
 Use the local path when you need something the Ext provider doesn't have:
 
-- **Acceleration.** The Ext provider runs on the CPU.
-- **Dynamic shapes.** It refuses a model whose output shape isn't fixed.
-- **macOS.** Its library runs on Windows and Linux only.
-- **Many frames a second.** It checks and loads the model again for every call.
+- **Acceleration and macOS.** Until Ext's next Windows library release, the ONNX provider runs on
+  the CPU, on Windows and Linux only. After it, the provider also runs on macOS, where it has `gpu`
+  and `neuralEngine`. It has neither CUDA, TensorRT nor OpenVINO.
+- **Dynamic shapes.** `outputShape` must be fixed.
+- **The highest frame rates.** Each call sends the tensors to the provider's process and back. For a
+  640x640 image that adds about 25 ms.
 
 On 2027-01-01 both paths gave the same five detections, with no difference in confidence or
 boxes, for a 640x640 `yolo11n` export and Ultralytics' `bus.jpg`. That was ONNX Runtime 1.31.0
 on the CPU of an Apple silicon Mac, in an arm64 Linux container.
 
+On an M3 Pro, a macOS provider built with Ext's unreleased library also gave the same five. On `cpu`
+there was no difference, and `gpu` passed the parity test. `neuralEngine` computes in 16-bit floats:
+confidence differed by up to 0.007 and boxes by up to 0.6 pixels, which is more than that test allows.
+
 The opt-in parity test exercises both provider paths against the same model
 and image. It expects a YOLO export with the shapes above, or the height and width in
-`CYMONKEY_CONTENT_ONNX_SIZE`, such as `640x640`. Set the paths to a
+`CYMONKEY_CONTENT_ONNX_SIZE`, such as `640x640`. `CYMONKEY_CONTENT_EXT_DEVICE` names the
+Ext provider's device. Set the paths to a
 compatible sealed provider and the same CPU runtime used by the local path.
 
 ```sh

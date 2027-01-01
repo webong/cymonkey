@@ -39,6 +39,22 @@ func TestExtModelAuthorizationBindsOperationAndModel(t *testing.T) {
 	}
 }
 
+func TestExtProviderDevice(t *testing.T) {
+	for device, valid := range map[string]bool{"": true, "cpu": true, "gpu": true, "npu": true, "neuralEngine": true, "cuda": false, "GPU": false} {
+		value, err := json.Marshal(map[string]any{
+			"packageRoot": t.TempDir(), "packageID": "onnxruntime", "packageDigest": strings.Repeat("a", 64),
+			"inputShape": []int{1, 3, 480, 640}, "outputShape": []int{1, 84, 6300}, "device": device,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings, err := parseProviderSettings(map[string]string{"extProvider": string(value)})
+		if (err == nil) != valid || valid && settings.extProvider.Device != device {
+			t.Errorf("device %q: %+v, %v", device, settings.extProvider, err)
+		}
+	}
+}
+
 // The payload is what the provider reads, so the approved model beside another
 // one, or outside the envelope, authorizes nothing.
 func TestExtModelAuthorizationReadsOneModel(t *testing.T) {

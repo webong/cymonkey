@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/webong/ext/pkg/ext-go/engine/plugin"
@@ -80,6 +81,11 @@ func validateAll(tensors []Tensor) error {
 	return nil
 }
 
+// ValidDevice reports whether the contract has the device. Empty leaves it to the provider.
+func ValidDevice(device string) bool {
+	return slices.Contains([]string{"", "cpu", "gpu", "npu", "neuralEngine"}, device)
+}
+
 // Validate checks the request.
 func (r InferRequest) Validate() error {
 	if !filepath.IsAbs(r.Root) {
@@ -89,6 +95,9 @@ func (r InferRequest) Validate() error {
 	name, version, _ := strings.Cut(rest, "@")
 	if provider == "" || name == "" || version == "" || strings.ContainsAny(name+version, `/\`) {
 		return fmt.Errorf("%w: a model reference is provider/name@version", ErrInvalid)
+	}
+	if !ValidDevice(r.Device) {
+		return fmt.Errorf("%w: unknown device %q", ErrInvalid, r.Device)
 	}
 	return validateAll(r.Inputs)
 }
