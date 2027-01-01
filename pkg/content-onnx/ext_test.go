@@ -55,6 +55,30 @@ func TestExtProviderDevice(t *testing.T) {
 	}
 }
 
+func TestExtProviderOutputShape(t *testing.T) {
+	for _, c := range []struct {
+		shape []int
+		valid bool
+	}{
+		{[]int{1, 84, 6300}, true},
+		{[]int{1, 6300, 84}, true},
+		{[]int{1, 84, 0}, true},
+		{[]int{1, 0, 84}, true},
+		{[]int{1, 0, 0}, false},
+		{[]int{0, 84, 6300}, false},
+		{[]int{0, 84, 0}, false},
+		{[]int{1, 84, -1}, false},
+		{[]int{1, 4, 0}, false},
+		{[]int{1, 84}, false},
+		{[]int{1, 84, 1 << 20}, false},
+		{[]int{1, 1 << 23, 0}, false},
+	} {
+		if validOutputShape(c.shape) != c.valid {
+			t.Errorf("%v: valid = %v", c.shape, !c.valid)
+		}
+	}
+}
+
 // The payload is what the provider reads, so the approved model beside another
 // one, or outside the envelope, authorizes nothing.
 func TestExtModelAuthorizationReadsOneModel(t *testing.T) {

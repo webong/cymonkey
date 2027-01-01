@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -64,14 +65,16 @@ func TestExtProviderYOLOParity(t *testing.T) {
 		},
 	}
 	device := os.Getenv("CYMONKEY_CONTENT_EXT_DEVICE")
-	extProvider := parityJSON(t, map[string]any{
-		"packageRoot":   packageRoot,
-		"packageID":     packageID,
-		"packageDigest": packageDigest,
-		"device":        device,
-		"inputShape":    []int{1, 3, height, width},
-		"outputShape":   []int{1, 84, height * width * 21 / 1024}, // one box a cell at strides 8, 16 and 32
-	})
+	extSettings := func(boxes int) map[string]string {
+		return map[string]string{"extProvider": string(parityJSON(t, map[string]any{
+			"packageRoot":   packageRoot,
+			"packageID":     packageID,
+			"packageDigest": packageDigest,
+			"device":        device,
+			"inputShape":    []int{1, 3, height, width},
+			"outputShape":   []int{1, 84, boxes},
+		}))}
+	}
 
 	t.Chdir(t.TempDir())
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -81,7 +84,10 @@ func TestExtProviderYOLOParity(t *testing.T) {
 		Request:    contentkit.ObserveRequest{APIVersion: contentkit.APIVersion, RequestID: "yolo-parity", Image: pixels},
 	}
 	legacy := observeParity(t, ctx, "onnx-runtime", model, map[string]string{"runtimeLibrary": runtimeLibrary}, request)
-	direct := observeParity(t, ctx, "ext-provider", model, map[string]string{"extProvider": string(extProvider)}, request)
+	direct := observeParity(t, ctx, "ext-provider", model, extSettings(height*width*21/1024), request) // one box a cell at strides 8, 16 and 32
+	if varying := observeParity(t, ctx, "ext-provider", model, extSettings(0), request); !slices.Equal(varying, direct) {
+		t.Errorf("with a number of boxes that varies: %+v, want %+v", varying, direct)
+	}
 
 	if len(legacy) == 0 || len(direct) != len(legacy) {
 		t.Fatalf("expected matching nonempty detections, got ONNX Runtime=%d Ext=%d", len(legacy), len(direct))

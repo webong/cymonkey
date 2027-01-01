@@ -86,13 +86,15 @@ adapters:
          "inputShape":[1,3,480,640],"outputShape":[1,84,6300]}
 ```
 
-Use the tensor shapes from the chosen export. This path supports one fixed
-batch-one NCHW float32 image input and one fixed float32 YOLO output, with a
-16 MiB tensor limit per direction. Add `"device"` to choose where the model runs:
+Use the tensor shapes from the chosen export. This path supports one
+batch-one NCHW float32 image input and one float32 YOLO output, with a
+16 MiB tensor limit per direction. If the export takes images of any size, `inputShape`
+is the size to run it at. If its number of boxes varies, put 0 for it, as in
+`"outputShape":[1,84,0]`; the other dimension is then the channels. Add `"device"` to choose where the model runs:
 `cpu`, `gpu`, `npu` or `neuralEngine`. Without it the provider decides. A provider
 that can't use the device refuses the model when it is installed, and never runs it
 elsewhere instead. The original `runtimeLibrary` and `executionProviders`
-settings select the local path for dynamic shapes and accelerated inference.
+settings select the local path.
 
 Cymonkey verifies the package against the configured digest, stages the
 approved ONNX artifact in a private Ext model store, and authorizes inference
@@ -105,7 +107,7 @@ Use the local path when you need something the Ext provider doesn't have:
 - **Acceleration and macOS.** Until Ext's next Windows library release, the ONNX provider runs on
   the CPU, on Windows and Linux only. After it, the provider also runs on macOS, where it has `gpu`
   and `neuralEngine`. It has neither CUDA, TensorRT nor OpenVINO.
-- **Dynamic shapes.** `outputShape` must be fixed.
+- **An export whose output shape isn't fixed.** The ONNX provider refuses one until the same release.
 - **The highest frame rates.** Each call sends the tensors to the provider's process and back. For a
   640x640 image that adds about 25 ms.
 
