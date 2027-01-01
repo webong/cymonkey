@@ -21,7 +21,8 @@ not acquire Cymonkey's protocol, policy decisions, credentials, or target lifecy
 | `src/windowshelper`, `res/windows-helper/Surface` and the window part of `res/windows-helper/Media` | Installed Ext package `system.surface.windows`, through the `windows-ext-window` driver |
 | `res/windows-helper/Media` sound and pointer programs | Installed Ext packages `system.audio.windows` and `system.pointer.windows`, set by `package` in Board's configuration |
 | `res/windows-helper/WebView2` | Ext's `Ext.Web.Windows` in the host app, with the host-app skill's [web view guide](../.agents/skills/host-app/references/web-views.md) |
-| The Windows helper's window titles, its `blockedKeys` and `maxTextLength` settings, and one connection for every window of several programs | None: windows are listed by process and bounds, and each attachment has one window |
+| The Windows helper's window titles | `include_titles` in Ext's window discovery, from `system.surface.windows` 1.3.0. `window_darwin` 1.0.0 has no titles yet |
+| The Windows helper's `blockedKeys` and `maxTextLength` settings, and one connection for every window of several programs | None: each attachment has one window |
 | The browser viewer of `res/browser-helper` | Sample code in [`etc/device-hosts`](../etc/device-hosts/README.md#browser-viewer) |
 | The device transports of `res/ios-helper` and `res/android-helper` | Sample code in [`etc/device-hosts`](../etc/device-hosts/README.md) |
 
