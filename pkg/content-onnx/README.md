@@ -125,7 +125,7 @@ confidence differed by up to 0.007 and boxes by up to 0.6 pixels, which is more 
 The opt-in parity test exercises both provider paths against the same model
 and image. It expects a YOLO export with the shapes above, or the height and width in
 `CYMONKEY_CONTENT_ONNX_SIZE`, such as `640x640`. `CYMONKEY_CONTENT_EXT_DEVICE` names the
-Ext provider's device. Set the paths to a
+Ext provider's device, and `CYMONKEY_CONTENT_EXT_VALUES` holds its `values` as JSON. Set the paths to a
 compatible sealed provider and the same CPU runtime used by the local path.
 
 ```sh
