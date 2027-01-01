@@ -14,17 +14,20 @@ import (
 	"github.com/webong/ext/pkg/ext-go/engine/plugin"
 )
 
+var testReference = extModelReference("onnxruntime")
+
 func TestExtModelAuthorizationBindsOperationAndModel(t *testing.T) {
 	root := t.TempDir()
-	authorize := authorizeModel(root)
+	authorize := authorizeModel(root, testReference)
 	for _, tc := range []struct {
 		name, operation, root, reference string
 		want                             error
 	}{
-		{"approved model", "infer", root, extModelReference, nil},
-		{"different operation", "load", root, extModelReference, plugin.ErrDenied},
-		{"different root", "infer", root + "-other", extModelReference, plugin.ErrDenied},
+		{"approved model", "infer", root, testReference, nil},
+		{"different operation", "load", root, testReference, plugin.ErrDenied},
+		{"different root", "infer", root + "-other", testReference, plugin.ErrDenied},
 		{"different reference", "infer", root, "onnxruntime/yolo@2.0.0", plugin.ErrDenied},
+		{"different provider", "infer", root, extModelReference("openvino"), plugin.ErrDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			payload, err := json.Marshal(tensor.NewRequest(tensor.OperationInfer, "call-1", tensor.InferRequest{Root: tc.root, Reference: tc.reference}))
@@ -52,6 +55,31 @@ func TestExtProviderDevice(t *testing.T) {
 		if (err == nil) != valid || valid && settings.extProvider.Device != device {
 			t.Errorf("device %q: %+v, %v", device, settings.extProvider, err)
 		}
+	}
+}
+
+func TestExtProviderValues(t *testing.T) {
+	config := extProviderConfig{
+		PackageRoot: t.TempDir(), PackageID: "openvino", PackageDigest: strings.Repeat("a", 64),
+		InputShape: []int{1, 3, 480, 640}, OutputShape: []int{1, 84, 6300},
+		Values: map[string]string{"library": "/opt/runtime.so", "Cache_Dir": "a=b"},
+	}
+	if err := config.validate(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"EXT_ADAPTER_VALUE_CACHE_DIR=a=b", "EXT_ADAPTER_VALUE_LIBRARY=/opt/runtime.so"}
+	if got := config.environment(); !reflect.DeepEqual(got, want) {
+		t.Errorf("environment is %q, want %q", got, want)
+	}
+	for _, values := range []map[string]string{{"": "x"}, {"A=B": "x"}, {"library": "a\x00b"}, {"library": "a", "LIBRARY": "b"}} {
+		config.Values = values
+		if config.validate() == nil {
+			t.Errorf("accepted %q", values)
+		}
+	}
+	config.Values, config.PackageID = nil, "vendor/openvino"
+	if config.validate() == nil {
+		t.Error("accepted a package ID that isn't a provider name")
 	}
 }
 
@@ -83,7 +111,7 @@ func TestExtProviderOutputShape(t *testing.T) {
 // one, or outside the envelope, authorizes nothing.
 func TestExtModelAuthorizationReadsOneModel(t *testing.T) {
 	root := t.TempDir()
-	approved, err := json.Marshal(tensor.InferRequest{Root: root, Reference: extModelReference})
+	approved, err := json.Marshal(tensor.InferRequest{Root: root, Reference: testReference})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,12 +119,12 @@ func TestExtModelAuthorizationReadsOneModel(t *testing.T) {
 	other := `{"root":"/other","reference":"onnxruntime/yolo@2.0.0","inputs":[]}`
 	for name, payload := range map[string]string{
 		"no envelope":      string(approved),
-		"model outside":    `{` + head + `,"root":"` + root + `","reference":"` + extModelReference + `","data":` + other + `}`,
+		"model outside":    `{` + head + `,"root":"` + root + `","reference":"` + testReference + `","data":` + other + `}`,
 		"data twice":       `{` + head + `,"data":` + other + `,"data":` + string(approved) + `}`,
 		"data in capitals": `{` + head + `,"data":` + string(approved) + `,"Data":` + other + `}`,
 	} {
 		request := plugin.Request{Contract: tensor.Contract, Operation: tensor.OperationInfer, Payload: []byte(payload)}
-		if err := authorizeModel(root)(t.Context(), request); !errors.Is(err, plugin.ErrDenied) {
+		if err := authorizeModel(root, testReference)(t.Context(), request); !errors.Is(err, plugin.ErrDenied) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -108,11 +136,11 @@ func TestExtModelStagingRejectsDifferentArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	err := stageExtModel(t.Context(), root, engineConfig{modelPath: path, modelSHA256: strings.Repeat("a", 64)})
+	err := stageExtModel(t.Context(), root, engineConfig{extProvider: &extProviderConfig{PackageID: "onnxruntime"}, modelPath: path, modelSHA256: strings.Repeat("a", 64)})
 	if !errors.Is(err, errModelDigest) {
 		t.Fatalf("staging returned %v, want digest mismatch", err)
 	}
-	_, err = os.Stat(filepath.Join(root, extModelProvider, extModelName, extModelVersion, "manifest.json"))
+	_, err = os.Stat(filepath.Join(root, "onnxruntime", extModelName, extModelVersion, "manifest.json"))
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("model published after failed staging: %v", err)
 	}
@@ -125,10 +153,10 @@ func TestExtModelStagingFollowsTheStoreLayout(t *testing.T) {
 	want := readManifest(t, filepath.Join(fixture, "manifest.json"))
 	digest := want["artifacts"].([]any)[0].(map[string]any)["sha256"].(string)
 	root := t.TempDir()
-	if err := stageExtModel(t.Context(), root, engineConfig{modelPath: source, modelSHA256: digest}); err != nil {
+	if err := stageExtModel(t.Context(), root, engineConfig{extProvider: &extProviderConfig{PackageID: "onnxruntime"}, modelPath: source, modelSHA256: digest}); err != nil {
 		t.Fatal(err)
 	}
-	staged := filepath.Join(root, extModelProvider, extModelName, extModelVersion)
+	staged := filepath.Join(root, "onnxruntime", extModelName, extModelVersion)
 	want["name"], want["version"] = extModelName, extModelVersion
 	if got := readManifest(t, filepath.Join(staged, "manifest.json")); !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest is %v, want %v", got, want)

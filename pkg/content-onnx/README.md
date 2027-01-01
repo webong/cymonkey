@@ -68,7 +68,8 @@ graph. It does not load `.mlmodel`, `.mlpackage`, or `.mlmodelc` artifacts.
 
 ## Ext tensor provider
 
-Install a compatible sealed `ext.intelligence.tensor/v1` provider for ONNX Runtime.
+Install a sealed `ext.intelligence.tensor/v1` provider that runs `.onnx` models. Any adapter that
+does will do: it is started, trusted and called over Ext, and its package ID is the provider's name.
 Use the package ID and reviewed directory digest reported by
 `ctn model provider list`. Set `packageRoot` to the absolute path of the
 Ext package store that contains the installed provider.
@@ -93,7 +94,9 @@ is the size to run it at. If its number of boxes varies, put 0 for it, as in
 `"outputShape":[1,84,0]`; the other dimension is then the channels. Add `"device"` to choose where the model runs:
 `cpu`, `gpu`, `npu` or `neuralEngine`. Without it the provider decides. A provider
 that can't use the device refuses the model when it is installed, and never runs it
-elsewhere instead. The original `runtimeLibrary` and `executionProviders`
+elsewhere instead. `"values"` holds the adapter's own settings, such as
+`{"library":"/absolute/path/to/a/runtime"}`, which it reads as `EXT_ADAPTER_VALUE_LIBRARY`.
+The adapter inherits nothing else from Cymonkey's environment but `PATH`. The original `runtimeLibrary` and `executionProviders`
 settings select the local path.
 
 Cymonkey verifies the package against the configured digest, stages the
@@ -122,7 +125,7 @@ confidence differed by up to 0.007 and boxes by up to 0.6 pixels, which is more 
 The opt-in parity test exercises both provider paths against the same model
 and image. It expects a YOLO export with the shapes above, or the height and width in
 `CYMONKEY_CONTENT_ONNX_SIZE`, such as `640x640`. `CYMONKEY_CONTENT_EXT_DEVICE` names the
-Ext provider's device. Set the paths to a
+Ext provider's device, and `CYMONKEY_CONTENT_EXT_VALUES` holds its `values` as JSON. Set the paths to a
 compatible sealed provider and the same CPU runtime used by the local path.
 
 ```sh

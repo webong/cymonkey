@@ -10,7 +10,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 
 	"cymonkey-content-plugin-onnx/tensor"
 	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host"
@@ -27,10 +29,15 @@ type extProviderConfig struct {
 	InputShape    []int  `json:"inputShape"`
 	OutputShape   []int  `json:"outputShape"`
 	Device        string `json:"device"`
+	// Values are the adapter's own settings. It reads them as EXT_ADAPTER_VALUE_<KEY>.
+	Values map[string]string `json:"values"`
 }
 
+var adapterValueKey = regexp.MustCompile(`^[A-Za-z0-9_]{1,128}$`)
+
 func (c extProviderConfig) validate() error {
-	if !filepath.IsAbs(c.PackageRoot) || (plugin.Identity{ID: c.PackageID, Revision: "reviewed"}).Validate() != nil ||
+	// The package ID is also the provider's name in the model store and its references.
+	if !filepath.IsAbs(c.PackageRoot) || strings.Contains(c.PackageID, "/") || (plugin.Identity{ID: c.PackageID, Revision: "reviewed"}).Validate() != nil ||
 		!contentkit.ModelDigestPattern.MatchString(c.PackageDigest) {
 		return errors.New("extProvider requires an absolute packageRoot, a packageID, and a reviewed packageDigest (lowercase SHA-256)")
 	}
@@ -43,7 +50,23 @@ func (c extProviderConfig) validate() error {
 	if !tensor.ValidDevice(c.Device) {
 		return fmt.Errorf("extProvider device %q is not cpu, gpu, npu or neuralEngine", c.Device)
 	}
+	keys := make(map[string]bool, len(c.Values))
+	for key, value := range c.Values {
+		if !adapterValueKey.MatchString(key) || keys[strings.ToUpper(key)] || strings.ContainsRune(value, 0) {
+			return fmt.Errorf("extProvider values: %q is not a setting, or is repeated", key)
+		}
+		keys[strings.ToUpper(key)] = true
+	}
 	return nil
+}
+
+func (c extProviderConfig) environment() []string {
+	var env []string
+	for key, value := range c.Values {
+		env = append(env, "EXT_ADAPTER_VALUE_"+strings.ToUpper(key)+"="+value)
+	}
+	slices.Sort(env)
+	return env
 }
 
 func validOutputShape(shape []int) bool {
@@ -72,6 +95,7 @@ func boundedTensorShape(shape []int) bool {
 type extTensorSession struct {
 	process     *host.Process
 	modelRoot   string
+	reference   string
 	inputShape  []int
 	outputShape []int
 	device      string
@@ -80,11 +104,13 @@ type extTensorSession struct {
 // The private store contains only the approved model, so this transport
 // reference can be reused across independently scoped workers.
 const (
-	extModelProvider  = "onnxruntime"
-	extModelName      = "yolo"
-	extModelVersion   = "1.0.0"
-	extModelReference = extModelProvider + "/" + extModelName + "@" + extModelVersion
+	extModelName    = "yolo"
+	extModelVersion = "1.0.0"
 )
+
+func extModelReference(packageID string) string {
+	return packageID + "/" + extModelName + "@" + extModelVersion
+}
 
 func startExtEngine(ctx context.Context, config engineConfig) (*onnxEngine, error) {
 	selected := config.extProvider
@@ -117,7 +143,7 @@ func startExtEngine(ctx context.Context, config engineConfig) (*onnxEngine, erro
 		return nil, errors.Join(err, os.RemoveAll(root))
 	}
 	proc, err := host.Open(ctx, entry.Package, host.Options{
-		Launch: &host.Command{Path: entry.Path, Args: []string{"run"}},
+		Launch: &host.Command{Path: entry.Path, Args: []string{"run"}, Env: selected.environment()},
 		Verify: func(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -131,19 +157,19 @@ func startExtEngine(ctx context.Context, config engineConfig) (*onnxEngine, erro
 			}
 			return nil
 		},
-		Authorize: authorizeModel(root),
+		Authorize: authorizeModel(root, extModelReference(selected.PackageID)),
 	})
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open Ext model provider: %w", err), os.RemoveAll(root))
 	}
 	engine.ext = &extTensorSession{
-		process: proc, modelRoot: root,
+		process: proc, modelRoot: root, reference: extModelReference(selected.PackageID),
 		inputShape: selected.InputShape, outputShape: selected.OutputShape, device: selected.Device,
 	}
 	return engine, nil
 }
 
-func authorizeModel(root string) func(context.Context, plugin.Request) error {
+func authorizeModel(root, reference string) func(context.Context, plugin.Request) error {
 	return func(ctx context.Context, request plugin.Request) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -155,7 +181,7 @@ func authorizeModel(root string) func(context.Context, plugin.Request) error {
 		if err := plugin.Decode(request.Payload, &envelope); err != nil {
 			return fmt.Errorf("%w: %w", plugin.ErrDenied, err)
 		}
-		if scope, err := envelope.Open(tensor.OperationInfer); err != nil || scope.Root != root || scope.Reference != extModelReference {
+		if scope, err := envelope.Open(tensor.OperationInfer); err != nil || scope.Root != root || scope.Reference != reference {
 			return fmt.Errorf("%w: Ext inference must use the approved model", plugin.ErrDenied)
 		}
 		return nil
@@ -167,7 +193,7 @@ func authorizeModel(root string) func(context.Context, plugin.Request) error {
 // provider checks the digest again before it loads the model.
 func stageExtModel(ctx context.Context, root string, config engineConfig) (err error) {
 	const artifact = "model.onnx"
-	directory := filepath.Join(root, extModelProvider, extModelName, extModelVersion)
+	directory := filepath.Join(root, config.extProvider.PackageID, extModelName, extModelVersion)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return err
 	}
@@ -189,7 +215,7 @@ func stageExtModel(ctx context.Context, root string, config engineConfig) (err e
 		return errModelDigest
 	}
 	manifest, err := json.Marshal(map[string]any{
-		"apiVersion": contentkit.ModelManifestAPIVersion, "provider": extModelProvider, "name": extModelName, "version": extModelVersion,
+		"apiVersion": contentkit.ModelManifestAPIVersion, "provider": config.extProvider.PackageID, "name": extModelName, "version": extModelVersion,
 		"capabilities": []string{contentkit.CapabilityObjectDetect},
 		"artifacts":    []map[string]string{{"role": "model", "file": artifact, "sha256": config.modelSHA256}},
 	})
@@ -218,7 +244,7 @@ func (s *extTensorSession) infer(ctx context.Context, values []float32) ([]float
 		return nil, fmt.Errorf("build Ext input tensor: %w", err)
 	}
 	response, err := tensor.Infer(ctx, s.process, tensor.InferRequest{
-		Root: s.modelRoot, Reference: extModelReference, Inputs: []tensor.Tensor{input}, Device: s.device,
+		Root: s.modelRoot, Reference: s.reference, Inputs: []tensor.Tensor{input}, Device: s.device,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("run Ext model inference: %w", err)
