@@ -104,8 +104,7 @@ audit events, reviewed packages, and caller-supplied target connections.
 - [Ext helper extraction boundary](docs/ext-helper-extraction.md)
 - [Browser packages](docs/browser-augmentation-packages.md)
 - [Browser extension manager](docs/browser-extension-installation.md)
-- [Browser helper library for extensions, userscripts, browser APIs, and the device viewer](res/browser-helper/README.md)
-- [Build a macOS, iOS, Android or Windows host app with Ext's SDKs](.agents/skills/host-app/SKILL.md)
+- [Build a browser extension or a macOS, iOS, Android or Windows host app with Ext's SDKs](.agents/skills/host-app/SKILL.md)
 - [Windows native and WebView2 helper libraries](res/windows-helper/README.md)
 - [Liveframe Canvas workspace connector](pkg/liveframe/README.md)
 - [Use the `cymy` CLI](docs/cymy-cli.md)
@@ -121,6 +120,6 @@ audit events, reviewed packages, and caller-supplied target connections.
 ```bash
 go test ./...
 npm run test:cymonkey
-npm run test:browser-helper
+npm run test:device-viewer
 npm run test:threejs-cymonkey
 ```

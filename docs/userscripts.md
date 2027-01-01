@@ -11,9 +11,8 @@ is distinct from `@grant none`.
 An app that runs scripts in its own web view does so through Ext's platform SDK and
 keeps its own approval. See the [host-app skill](../.agents/skills/host-app/SKILL.md).
 
-The shared JavaScript browser helper requires explicit `@grant none` for
-its current registration contract. It does not silently interpret an omitted
-grant as page-world execution.
+An extension that follows Cymonkey's rules accepts only an explicit `@grant none`. It
+does not read an omitted grant as permission to run in the page's world.
 
 ## Local manager without a browser extension
 
@@ -41,15 +40,12 @@ caller must associate the target ID with the actual browser endpoint it
 supplies. See the [CLI guide](cymy-cli.md#extension-free-userscripts) for the
 commands and limits.
 
-## Library for consuming extensions
+## In your own extension
 
-The shared `cymonkey.userscript/v1alpha1` manifest, validation, and
-registration planning live in [`res/browser-helper`](../res/browser-helper/README.md).
-An extension that wants persistent browser-native userscripts can import the
-library and supply its own browser APIs, approval UI, storage, and lifecycle.
-[`@cymonkey/browser-helper`](../res/browser-helper/README.md) can provide
-scoped script registration and storage. Cymonkey does not ship an installable
-userscript-manager extension.
+Ext's `ext-web/userscripts` registers reviewed scripts with the browser, restores them
+after a restart and calls their actions. The extension supplies the approval, interface
+and lifecycle. Cymonkey does not ship a userscript-manager extension. See the
+[browser extension guide](../.agents/skills/host-app/references/browser-extensions.md).
 
 An integrating extension should present the script name, origins, grants,
 source revision, and changes in permissions for review before registration.

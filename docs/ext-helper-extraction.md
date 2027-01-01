@@ -1,6 +1,6 @@
 # Ext helper extraction
 
-Cymonkey has no platform SDK of its own (decided 2027-01-01). Operating-system work
+Cymonkey has no SDK of its own (decided 2027-01-01). Operating-system and browser work
 belongs to Ext, as an SDK an app links or a package the operator installs. What does
 not belong in Ext is the host app's to write, and Cymonkey offers the
 [host-app skill](../.agents/skills/host-app/SKILL.md) for it. An Ext primitive must
@@ -14,6 +14,11 @@ not acquire Cymonkey's protocol, policy decisions, credentials, or target lifecy
 | `res/macos-helper` sound and pointer programs | Installed Ext packages `system.audio.macos` and `system.pointer.macos`, set by `package` in Board's configuration |
 | `res/macos-helper` Apple Events | None in Cymonkey; an app can use Ext's `SystemAppleEvent` |
 | `res/macos-helper` web view scripts and userscript catalog, `res/ios-helper`, `res/android-helper` | Ext's SDKs in the host app, with the host-app skill |
+| `res/browser-helper` cookies, site blocking, video motion, Firefox Reader View, userscript calls and sandbox storage | Ext's `ext-web` 0.2.0, without Cymonkey's approval and formats |
+| `res/browser-helper` storage, scripts, network rules, tab messages, page bridge and fullscreen | What `ext-web` already had |
+| `res/browser-helper` approvals, policy, package mounting, userscript review, control connection, and the Dark Reader and Chrome Reader View drivers | The extension's own code, with the host-app skill's [browser extension guide](../.agents/skills/host-app/references/browser-extensions.md) |
+| `res/browser-helper` page queries and overlays, and the Xallet bridge | None |
+| The browser viewer of `res/browser-helper` | Sample code in [`etc/device-hosts`](../etc/device-hosts/README.md#browser-viewer) |
 | The device transports of `res/ios-helper` and `res/android-helper` | Sample code in [`etc/device-hosts`](../etc/device-hosts/README.md) |
 
 Board's `helper` and pointer `source` settings are gone with them: use `package`,
@@ -22,22 +27,12 @@ endpoint IDs and `display`.
 ## Remaining
 
 `res/windows-helper` and `src/windowshelper` go the same way once Board can drive a
-selected window through Ext's `system.surface.windows` package. `res/browser-helper`
-is a JavaScript library and is not part of this change.
+selected window through Ext's `system.surface.windows` package.
 
 | Cymonkey source | Ext destination or existing equivalent | Cymonkey code to retain | State |
 | --- | --- | --- | --- |
 | `res/windows-helper/Media`, `res/windows-helper/Surface`, and `src/windowshelper` | `Ext.Audio.Windows` and `Ext.System.Windows` | Cymonkey window discovery/selection, policy, five-method dispatch, and target-scoped receipts | The Go viewer delegates selected-window capture/input to ext surface 0.2.0 via the existing media executable. The in-process adapter supports embedding. Board display-wide pointer is separate. Live Cymonkey Windows validation remains. |
 | `res/windows-helper/WebView2` | `res/web/windows` (`Ext.Web.Windows`) | Approved-action mapping and host-selected profile scope | Wrapper now consumes `Ext.Web.Windows` and retains origin and approval policy; Windows execution tests still required. |
-| `res/browser-helper/src/{extension-manager,userscripts,runtime,tabs}.ts` | Existing `pkg/ext-web/{native,userscripts,workspace}` APIs | Cymonkey augmentation ownership, approval, target selection, and audit | Generic extension management and userscript manager exports removed; tab messaging, scoped storage, script registration, and network-rule ownership consume ext-web. |
-| `res/browser-helper/src/{page-bridge,sandbox-channel,sandbox-storage}.ts` | Existing `pkg/ext-web/bridge` plus any generic storage shim that proves reusable | Cymonkey page-global vocabulary and page-safe action filtering | Page messaging and sandbox MessagePort handshake delegate to ext-web's bounded bridge. Cymonkey retains page-safe action filtering and augmentation/package context validation. Ephemeral storage remains to review. |
-| `res/browser-helper/src/{dom-page,media-broker,cookies}.ts` | Ext web/system APIs only where a genuinely equivalent primitive exists | Cymonkey semantic DOM actions and scoped permission/approval flow | Review individually; do not move product behavior on directory-name similarity |
-
-`res/browser-helper/src/{approvals,augmentations,augmentation-runtime-host,control-gate,engine-router,policy}.ts`
-are Cymonkey execution/coordination until an individual function proves
-product-neutral. `outbound-control.ts` carries Cymonkey's authenticated control
-protocol; `xallet-spook.ts` is an optional product integration, not a generic
-ext browser primitive.
 
 ## Remaining adapter prerequisites
 
@@ -68,11 +63,7 @@ rebuild steps](cymonkey-plugins.md#installing-the-packages).
 1. Replace exact native duplicates first: Windows media, Windows WebView2,
    then the macOS and mobile capture/WebView primitives. Do not introduce a
    second native backend while migrating.
-2. Consume ext's existing `pkg/ext-web` JavaScript package for browser-native
-   management, workspace, userscript, tab-messaging, and bridge mechanisms.
-   Remove generic Cymonkey implementations only after the ext release is a
-   pinned, installable dependency and parity tests pass. No fallback copy or
-   compatibility layer should remain.
+2. Done: browser mechanisms are `ext-web`'s, with no Cymonkey copy.
 3. For each replacement, run the ext unit/conformance tests and the existing
    Cymonkey helper tests, followed by a real-platform smoke test. Preserve
    denial, stale-target, revision, and lifecycle behavior—not just happy paths.
@@ -80,13 +71,6 @@ rebuild steps](cymonkey-plugins.md#installing-the-packages).
    import still depends on its implementation. Update build and package docs
    in the same change.
 
-The owner confirmed there are no old browser registrations. The workspace
-cutover therefore uses ext-web's namespaces and IDs directly: no legacy-key
-reads, `cm-*` script-ID fallback, or migration layer. Cymonkey delegates batched
-script registration and `excludeMatches` to ext-web v0.1.1. The network adapter now needs
-`getDynamicRules` as well as `updateDynamicRules` for rollback on a failed
-ownership save. Its ext-web ownership store is shared across adapter instances.
-
-The published ext platform SDKs and their versions must be selected deliberately
+The published ext SDKs and their versions must be selected deliberately
 by the embedding application; a Go module cache path is not a distributable
 Swift, Java, or .NET dependency.

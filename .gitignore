@@ -6,7 +6,6 @@
 /output/
 /.cache/
 **/.build/
-res/browser-helper/dist/
 res/windows-helper/**/bin/
 res/windows-helper/**/obj/
 .DS_Store

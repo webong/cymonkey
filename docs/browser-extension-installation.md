@@ -36,15 +36,11 @@ adapters.
 
 ## Build an extension manager with Cymonkey
 
-Cymonkey also provides the reusable
-[`@cymonkey/browser-helper` library](../res/browser-helper/README.md).
-An extension can import it, pass its own native `management` API, and implement
-its own list, detail, enable/disable, uninstall, and change-event UI. That
-extension is self-owned. The library has
-an optional installation-host interface so the integrating app can connect
-its own authenticated Cymonkey/Jangolova host for package preparation and
-browser-specific installation. The extension owns its UI and permissions;
-Cymonkey owns the shared interface and host workflow.
+Ext's `ext-web/native` lists, enables, disables and uninstalls extensions from inside
+an extension that has the `management` permission. That extension owns its interface. To
+prepare and install packages it can connect to its own authenticated Cymonkey host,
+which drives the browser adapters. See the
+[browser extension guide](../.agents/skills/host-app/references/browser-extensions.md).
 
 ## Local package workflow
 
@@ -247,11 +243,9 @@ long-running `extension.install` action with `target.browser` set to `firefox`,
 Safari uses `extension.package-safari` and `extension.install` with
 `target.browser` set to `safari`, or its discovered Safari target ID.
 
-After installation, a caller-owned WebExtension can use
-[`@cymonkey/browser-helper`](../res/browser-helper/README.md) to read
-the browser's native management API. Its `list` and `describe` methods return
-source-free installed state, including the browser-assigned ID, version,
-enabled flag, install type, and declared permissions, when that API exists.
+After installation, an extension can read what is installed with
+`createExtensionCatalog` from Ext's `ext-web/native`: the ID, name, version and whether
+each one is enabled.
 
 ## Firefox
 

@@ -92,7 +92,6 @@ mkcert -cert-file cert.pem -key-file key.pem <LAN IP> <host>.local localhost
 # Settings, General, About, Certificate Trust Settings: enable full trust.
 export CYMONKEY_OPERATOR_TOKEN=$(openssl rand -hex 16)
 cymy operator serve &
-npm run build:browser-helper
 go run ./scripts/mobile-target-harness --cert cert.pem --key key.pem
 ```
 
@@ -108,12 +107,40 @@ is not needed on the Mac; the phone must trust the CA, the Mac does not.
 Follow [mobile target registration](../../docs/device-mobile-sessions.md).
 The trusted harness registers video plus independently enabled audio flags,
 passes only the producer URL/token to the phone, and opens a viewer session on
-the returned adapter. Use the browser-helper device viewer (`res/browser-helper/viewer/`) in Safari/Chrome on the viewer
+the returned adapter. Use the [browser viewer](#browser-viewer) in Safari/Chrome on the viewer
 phone or desktop; no second native viewer implementation is needed.
 
 Use an operator served over trusted HTTPS, with the viewer on the same origin.
 No automatic resource provisioning, global audio routing or permission database
 changes are part of these fixtures. Re-register after failure or expiry.
+
+## Browser viewer
+
+`viewer/` shows one device session in a browser over WebRTC. It is sample code without
+a build: copy `device-viewer.js` into your own page, or serve the folder as it is.
+Serve it from the operator's own HTTPS origin through your trusted proxy. The operator
+does not serve it.
+
+1. The host opens `/v1/device-sessions` with `webrtc.signal`, `webrtc.poll` and only the
+   media and input it grants.
+2. The host calls `POST /v1/device-sessions/{sessionId}/viewer` with its own bearer, and
+   gives the returned `path` and `token` to the viewer privately. Never give the viewer
+   the operator's credential, and never put a credential in a URL.
+3. The page calls `new DeviceViewer({url: path, token, video})`, then
+   `connect({microphone: false, keyboard: false, pointer: false})`.
+4. `close()` ends the viewer. To take access away, the host deletes the session.
+
+A viewer's credential works for one session, for an hour at most. Issuing another one
+replaces it, but media that already flows stops only with the session. Pass `iceServers`
+and `relayOnly` for the network route. `state` events report the connection, and
+`restart()` tries the route again.
+
+`type`, `press`, `click` and `scroll` are single actions. `down`, `move`, `up` and
+`releasePointer` hold one button, which Board releases after five seconds without input
+or 60 seconds in any case. Open a new session after such a timeout.
+
+`npm run test:device-viewer` covers the address, credential and closing rules, not a
+real connection.
 
 ## Validation procedure
 
