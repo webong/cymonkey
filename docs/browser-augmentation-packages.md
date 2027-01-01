@@ -7,10 +7,11 @@ their assets in its own build, declares browser permissions, and owns its UI.
 | Library | Role |
 | --- | --- |
 | [`@cymonkey/browser-helper`](../res/browser-helper/README.md) | Scoped browser API operations, extension management, userscript validation and registration, reviewed catalog, approvals, policy/audit gate, tab and engine routing, mounting, page runtime and bridge, sandbox handshake, extension cookie export, and optional control/media integrations. |
-| [`res/macos-helper`](../res/macos-helper/README.md) | Swift native helper, userscript catalog, managed-runtime controller, and `WKUserScript` installation for an app-owned web view. |
-| [`res/ios-helper`](../res/ios-helper/README.md) | Swift binding for a caller-owned `WKWebView`, approved scripts, and authorized cookie reads. |
-| [`res/android-helper`](../res/android-helper/README.md) | Kotlin binding for a caller-owned Android `WebView`, with a host-approved userscript manager, persistent store option, URL matching, navigation injection, and authorized cookie reads. |
 | [`res/windows-helper`](../res/windows-helper/README.md) | Go desktop helper plus a .NET WebView2 library for approved document scripts and unpacked extension management in an app-owned profile. |
+
+Scripts and cookies in an app's own web view come from Ext's platform SDKs. The
+[host-app skill](../.agents/skills/host-app/SKILL.md) covers the calls and the
+checks the app keeps.
 
 Jangolova's CDP and WebDriver BiDi worker can attach to a caller-owned
 browser endpoint and apply approved augmentations without an extension. The

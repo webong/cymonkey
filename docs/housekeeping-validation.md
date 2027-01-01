@@ -1,8 +1,8 @@
 # Skill and runtime directory validation — 2026-09-29
 
 This records validation performed on 2026-09-29. The Swift catalog and
-managed-runtime controller are now part of `res/macos-helper`; run
-`swift test --package-path res/macos-helper` for the current package.
+managed-runtime controller moved to `res/macos-helper`, which was removed on
+2027-01-01; the paths and commands below no longer exist.
 
 ## Completion checklist
 

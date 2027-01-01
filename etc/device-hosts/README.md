@@ -1,7 +1,7 @@
 # Board reference hosts
 
 These are small Cymonkey integration fixtures. They exercise the same native
-libraries a consuming app links; they contain no Xallet product logic, account
+Ext SDKs a consuming app links; they contain no Xallet product logic, account
 system, deployment control or operator credential. Signing is supplied locally
 by the person running the fixtures. Do not commit provisioning profiles or keys.
 
@@ -10,12 +10,13 @@ by the person running the fixtures. Do not commit provisioning profiles or keys.
 Open `android` in Android Studio (JDK 17, Android SDK 36, Gradle 8.14.3), or run:
 
 ```sh
-gradle -p examples/device-hosts/android :app:assembleDebug
+gradle -p etc/device-hosts/android :app:assembleDebug
 ```
 
 The debug APK uses a local development signing identity. Install it on an
-approved Android 10+ device. The app depends on the repository's helper module;
-production consumers can depend on its AAR instead. The reference app requires
+approved Android 10+ device. First run `sh android/fetch-ext-android.sh`, which
+downloads Ext's Android AAR and checks its SHA-256. The capture and transport code
+in `android/app/src/main` is the app's own, so copy it into yours. The app requires
 WSS with a trusted certificate and does not disable TLS verification.
 
 Paste a newly issued target WebSocket URL and scoped token. Video is always on;
@@ -30,11 +31,12 @@ Audio playback capture remains subject to the source application's restrictions.
 ## iOS
 
 The XcodeGen specification builds an app plus Broadcast Upload Extension,
-both linking the local `CymonkeyIOSHelper` Swift package. Install XcodeGen,
+both linking Ext's iOS package. `ios/Shared` holds the
+app's own transport, which you can copy into yours. Install XcodeGen,
 then generate and open the project:
 
 ```sh
-cd examples/device-hosts/ios
+cd etc/device-hosts/ios
 xcodegen generate
 open BoardReference.xcodeproj
 ```
@@ -145,16 +147,10 @@ while connected; this is observational evidence, not an automatic pass verdict.
 See [Android projection lifecycle](https://developer.android.com/media/grow/media-projection)
 and [Apple's broadcast picker](https://developer.apple.com/documentation/replaykit/rpsystembroadcastpickerview).
 
-## Current build evidence (2026-10-08)
+## Build evidence (2027-01-01)
 
-- Android: `:app:assembleDebug` succeeded with Gradle 8.14.3 and SDK 36.
-  APK: `android/app/build/outputs/apk/debug/app-debug.apk` (generated, ignored).
-  SHA-256: `08efe543b98de112f1e44f1ef7bde8bb95a0df378c866c99a149a9f28ea31031`.
-  One warning remains for the backwards-compatible Parcelable extra accessor.
-- iOS: helper sources, app and extension type-checked against iOS 18.2 SDK with
-  iOS 15 deployment target; helper also checked with application-extension API
-  restrictions. XcodeGen is not installed on this host, so project generation,
-  full app-bundle build and signing have not been exercised here.
-- Viewer JavaScript syntax and the acceptance JSON parse successfully.
-- No devices were installed to, no live capture was started, and no TURN run or
-  automated test suite was executed. All live acceptance records remain pending.
+- iOS: XcodeGen generated the project, and the app with its broadcast extension
+  built for the simulator with Ext iOS 0.5.0.
+- Android: `:app:assembleDebug` succeeded with Gradle 8.14.3, SDK 36 and Ext Android 0.5.0.
+- Nothing was installed on a device, and no live capture or TURN run was done. All
+  live acceptance records remain pending.

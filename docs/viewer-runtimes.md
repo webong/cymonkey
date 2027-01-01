@@ -2,7 +2,7 @@
 
 Cymonkey's `viewer` domain covers application and display runtimes that share
 a five-operation contract. On macOS, the caller can attach through the
-cooperative helper or explicitly select the Ext driver for an already-running
+cooperative protocol or explicitly select the Ext driver for an already-running
 window.
 
 | Runtime | Purpose | Native drivers |
@@ -25,7 +25,7 @@ caller-owned desktop application or display
              |
              | user consent and target selection
              v
-signed native helper (macOS or Windows)
+the owner's signed app (macOS) or helper (Windows)
              |
              | authenticated, outbound local WebSocket
              v
@@ -35,7 +35,7 @@ Jangolova Cymonkey backend
 agent-facing: hello / capabilities / describe / act / events
 ```
 
-The helper connects to a one-time control endpoint supplied by Jangolova. It
+The app or helper connects to a one-time control endpoint supplied by Jangolova. It
 does not accept a listening port, embedded credentials, arbitrary script
 source, raw OS API messages, or a request to start/stop a process. Jangolova
 does not own the selected application, display server, user session, or
@@ -68,26 +68,13 @@ fallback.
 
 ## macOS mapping
 
-### Cooperative helper
+### Cooperative app
 
-`res/macos-helper` is the reference application helper. It maps allowlisted
-Apple Event commands and uses Ext for bounded, target-scoped Accessibility
-observations and live element actions.
-For `macos-viewer`, it uses ext for window discovery, selected-window PNG
-capture, and window-local input. Cymonkey still owns allowlists, approvals,
-capture receipts, and dispatch. Viewer IDs are opaque; select one returned
-by `describe` instead of constructing one from a process or window number.
-They are not Accessibility window selectors.
-
-Capture requires macOS 14 or newer and Screen Recording consent. Input
-additionally needs Accessibility consent and a current capture receipt for
-the exact window. The helper does not focus the window on the caller's
-behalf. App/Accessibility operations retain their own consent, independent
-of viewer capture.
-
-The same package provides a Swift userscript catalog and managed-runtime
-controller for a caller-owned macOS host. The host retains ownership of the
-application it augments.
+An app's owner can connect it to the cooperative protocol and report only what it
+maps: typed application commands, scoped Accessibility, or capture and input for
+its own windows, all through Ext's macOS SDK. Cymonkey ships no such app. The
+[host-app skill](../.agents/skills/host-app/SKILL.md) lists the protocol and the
+checks the app owes its user.
 
 ### Already-running window through Ext
 
@@ -106,7 +93,7 @@ To replace text, use `ui.attribute.set` on a control with a writable
 `AXValue` that the caller's policy permits. Standalone `pointer.move` and raw
 `keyboard.type` and `keyboard.press` are unsupported because macOS can
 route those events to another window. The
-[signed two-window parity test](../res/macos-helper/README.md#ext-adapter-parity-test)
+[two-window acceptance test](../tests/macos-window/README.md)
 also checks that a scoped write requires single-use owner approval and records
 the approval and action events through Cymonkey's HTTP API.
 

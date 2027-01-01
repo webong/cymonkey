@@ -22,7 +22,7 @@ model or desktop acceptance. Full upstream feature parity is not claimed.
 | `src/board/audio` | Audio device observation |
 | `github.com/webong/ext/pkg/ext-go/engine/validate/jsonschema` | Shared bounded offline schema validation (ext) |
 | `pkg/content-endpoints` | Explicitly selected HTTP/WebSocket protocols, credentials and native model options |
-| `res/macos-helper` | Native AX, capture, targeted input and clipboard implementation |
+| Ext `window_darwin` package | Native AX, capture and targeted input (was `res/macos-helper`) |
 | `src/console_command.go` | Host configuration, borrowed operator resources, CLI, listener/authentication and artifact destinations |
 
 Blockade has no built-in providers, endpoint defaults, model catalog or

@@ -1,7 +1,7 @@
 # Mobile target sessions
 
 Cymonkey now includes a native-to-Board media bridge for iOS and Android.
-The source adapters send bounded JPEG/PCM frames over an authenticated WebSocket;
+The phone's app sends bounded JPEG/PCM frames over an authenticated WebSocket;
 Board converts them to VP8/PCMU and exposes the same WebRTC peer contract used by
 the browser viewer. Mobile viewers use the
 [browser-helper device viewer](../res/browser-helper/README.md#device-viewer) independently.
@@ -81,41 +81,24 @@ Audio backpressure closes the producer rather than retaining unbounded audio.
 No JSON actions, filesystem paths, shell commands, or arbitrary input events are
 accepted on the producer socket. The target token cannot open viewer sessions.
 
-## iOS integration
+## The phone's app
 
-`DeviceTargetTransport` implements `DeviceCaptureSink`. Initialize it from the
-host response and grant flags, then call `connect`. Pass it to `DeviceCapture`
-for app capture, or return it from a `DeviceBroadcastHandler.makeSink` override
-inside a host-owned Broadcast Upload Extension. Override `permits` from the same
-host grant flags; the default broadcast filter permits video only.
+The app is built with Ext's SDK and holds the user's consent. The
+[host-app skill](../.agents/skills/host-app/SKILL.md) describes its part of this
+protocol, and the [reference hosts](../etc/device-hosts/README.md) contain the
+transports to copy.
 
-The transport scales JPEG frames to fit 1280 pixels, preserves ReplayKit
-orientation metadata, converts independent audio sources to PCM16 stereo 48 kHz,
-and bounds pending sends. If playback is granted, configure AVAudioSession and
-pass a serialized callback to `DevicePlayback.write`.
+- iOS: `ios/Shared/DeviceTargetTransport.swift` scales JPEG frames to 1280 pixels,
+  keeps ReplayKit's orientation, converts sound to PCM16 stereo 48 kHz and bounds
+  pending sends. It works from the app or from a Broadcast Upload Extension.
+  Broadcasts send only the directions in the host's grant.
+- Android: `DeviceTargetTransport.kt` and `DeviceTargetCapture.kt` do the same over
+  OkHttp and `ImageReader`. Start capture after fresh MediaProjection consent and
+  with a visible foreground service. Playback runs on a worker queue, because a
+  write can be partial.
 
-Always dispatch the `onStop` callback to the main actor to stop `DeviceCapture`
-and close playback. In a broadcast extension finish the broadcast and release
-its sink. A network failure must stop local capture, not leave it recording.
-Present RPSystemBroadcastPickerView from the containing app for cross-app
-sharing, with the appropriate extension and microphone usage configuration.
-
-## Android integration
-
-The library declares OkHttp 4.12.0. The host owns its `OkHttpClient`; construct
-`DeviceTargetTransport` with the scoped URL/token, grant flags and callbacks.
-`onReady` and playback callbacks run on network threads: post capture startup to
-the main thread, after fresh MediaProjection consent and a visible foreground
-service. Construct `DeviceTargetCapture` with the granted projection and flags.
-It owns the ImageReader, scales frames, captures enabled audio, and converts
-mono capture to the bridge's stereo format.
-
-In `onStop`, call `DeviceTargetCapture.close` and close playback. Capture teardown
-stops projection and its owned audio recorders. For incoming playback, forward
-to `DevicePlayback` through a bounded worker queue; handle partial writes before
-accepting another packet. Do not perform blocking playback in the WebSocket
-listener. The host must declare INTERNET plus the foreground-service and audio
-permissions described in [device platforms](device-platforms.md).
+When `onStop` runs, stop capture and close playback. A network failure must not
+leave the phone recording.
 
 ## Transport and input options
 
@@ -126,12 +109,12 @@ Board receive path uses bounded reordering and inserted Opus silence for gaps.
 It does not implement native FEC decoding or retransmission of lost audio.
 Mobile target bridge peers currently use PCMU audio.
 
-For desktop pointer control, register a `pointer` device with an absolute helper
-path and fixed `source` (a macOS display ID or Windows `primary`). Bind it to a
-WebRTC peer's `pointer` target and explicitly list `pointerCapabilities` from
-`pointer.move`, `pointer.click`, `pointer.scroll`, `pointer.down`, `pointer.up`,
-`pointer.release`. The public device ID is
-`pointer`. Keep the pointer's approved display consistent with the video source.
+For desktop pointer control, install and trust Ext's `system.pointer.macos` or
+`system.pointer.windows`, and register a `pointer` device with that `package` and a
+fixed `display` ID from Ext. Bind it to a WebRTC peer's `pointer` target and
+explicitly list `pointerCapabilities` from `pointer.move`, `pointer.click`,
+`pointer.scroll`, `pointer.down`, `pointer.up`, `pointer.release`. The public device
+ID is `pointer`. Keep the pointer's display consistent with the video source.
 Positions are normalized x/y in [0,1], clicks have an explicit left/right/middle
 button, and scroll deltas are bounded to ±100 lines. Held-button sessions require move/down/up/release grants together. A down action
 selects one explicit button, moves drag it, and up releases it. `pointer.release`
@@ -149,7 +132,7 @@ not certify the media pipeline or permission behavior on a real device.
 ## Reference hosts
 
 Build and run the [Cymonkey reference hosts](../etc/device-hosts/README.md)
-to exercise the reusable libraries before product adoption. They include local
+to exercise Ext's SDKs before product adoption. They include local
 signing configuration, consent/lifecycle examples and a pending acceptance record.
 Signing identities, approved hardware and TURN access must be supplied by the
 validation operator. Product-specific integration remains with the consuming app.
@@ -163,19 +146,19 @@ pointer; creating duplicate providers for the same OS desktop does not create
 independent pointers. Concurrent input from a person or another process can still
 interact with the same OS pointer.
 
-The `pointer-session` native helper tracks one held button. EOF, invalid input,
-failed commands and a five-second idle deadline release it. Browser clients send
-position updates once per second while holding, and release on blur, visibility
-loss, pointer cancellation or lost capture. The deadline is a fallback when the
-producer disappears; it is not proof of immediate network-loss detection. A
-WebRTC peer with the down grant closes on transport disconnection or input-channel
-closure; reconnect using a fresh session. Native permission loss, OS failure or
-forced termination of the helper itself can prevent OS event delivery.
+The Ext package tracks one held button. Closing the session, a failed command and
+five idle seconds release it, and Ext ends any hold after its 60-second lease, so a
+drag cannot last longer. Browser clients send position updates once per second while
+holding, and release on blur, visibility loss, pointer cancellation or lost capture.
+The deadline is a fallback when the producer disappears; it is not proof of
+immediate network-loss detection. A WebRTC peer with the down grant closes on
+transport disconnection or input-channel closure; reconnect using a fresh session.
+Native permission loss, OS failure or a forced end of the package's process can
+prevent the release from being delivered.
 
 Custom RTC integrations use `Options.OpenInput` for a session-owned handler and
 cleanup; `BoardInputSession` supplies this for Board connections. The old
-per-action `BoardInput` path is suitable only for atomic input. Upgrade the native
-helper alongside Board to enable the new process protocol.
+per-action `BoardInput` path is suitable only for atomic input.
 
 Live acceptance still requires dragging a harmless test window on Mac and Windows,
 then releasing normally, outside the viewer, on blur, on expiry/revoke, on network
@@ -193,4 +176,4 @@ On one authorized connection, invoke `pointer.down` with
 `{"x":0.6,"y":0.5}`, then `pointer.up` with
 `{"x":0.6,"y":0.5,"button":"left"}`. Never open a separate connection for
 those actions. Add click/scroll grants only when those independent actions are
-needed; attempting either while a button is held ends the native helper session.
+needed; attempting either while a button is held ends the pointer session.

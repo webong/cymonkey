@@ -20,7 +20,7 @@
     "compile:threejs-cymonkey": "res/browser-helper/node_modules/.bin/tsc -p pkg/threejs/tsconfig.json --noEmit",
     "test:browser-worker": "node --test tests/browser-worker-contract-test.mjs",
     "test:cymonkey": "node --test tests/cymonkey-core-conformance.mjs tests/cymonkey-contract-test.mjs",
-    "test:cymonkey:macos-helper": "swift test --package-path res/macos-helper && node --test tests/macos-cymonkey-helper-contract-test.mjs",
+    "test:macos-window": "sh tests/macos-window/run.sh",
     "test:userscripts": "npm run test:browser-helper",
     "test:bookmarklets:live": "node --test tests/bookmarklet-browser-live-test.mjs",
     "test:augmentation:live": "node --test tests/augmentation-host-browser-live-test.mjs",

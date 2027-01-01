@@ -414,8 +414,8 @@ in `etc/device-hosts/README.md`.
 
 Held pointer sessions own one native button at a time. `down(x,y,button)`,
 `move(x,y)`, `up(x,y,button)` and `releasePointer()` support explicit SDK clients.
-The viewer refreshes a held position each second; the helper releases and exits
-if no input arrives for five seconds. Pointer-enabled sessions must be recreated
+The viewer refreshes a held position each second; Board releases it and ends the
+hold if no input arrives for five seconds, or after 60 seconds in any case. Pointer-enabled sessions must be recreated
 after a hold timeout or transport disconnect. Up/release are idempotent when no
 button is held. Atomic click/scroll are rejected during a hold.
 

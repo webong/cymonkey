@@ -2,20 +2,14 @@ package display
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
-	"sync"
 	"time"
 
+	"cymonkey/src/board/extguest"
+
 	pledge "github.com/webong/ext/pkg/ext-go/cengine/pledge"
-	"github.com/webong/ext/pkg/ext-go/cengine/pledge/home"
 	"github.com/webong/ext/pkg/ext-go/cengine/pledge/host/store"
-	"github.com/webong/ext/pkg/ext-go/cengine/pledge/storelayout"
-	"github.com/webong/ext/pkg/ext-go/cengine/pledge/trust"
 	"github.com/webong/ext/pkg/ext-go/engine/plugin"
 )
 
@@ -25,8 +19,6 @@ const (
 	windowDarwinTargetCapability = "target.macos-ext-window"
 	windowDarwinContractName     = "ext.system.surface.session"
 	windowDarwinContractVersion  = "v1"
-	windowDarwinContractScope    = windowDarwinContractName + "/" + windowDarwinContractVersion
-	windowDarwinPackageScope     = "ext.command/v1"
 	windowDarwinProtocol         = "ext.io.pc/v1"
 	windowDarwinGuestTimeout     = 30 * time.Second
 )
@@ -53,98 +45,43 @@ type windowDarwinGuest interface {
 }
 
 type extWindowDarwinGuest struct {
-	session        *pledge.Session
-	root           string
+	*extguest.Guest
 	reviewedDigest string
-	once           sync.Once
-	closeErr       error
 }
 
 func openWindowDarwinGuest(ctx context.Context) (*extWindowDarwinGuest, error) {
 	return openReviewedWindowDarwinGuest(ctx, "")
 }
 
-type reviewedWindowDarwin struct {
-	packages  *store.Store
-	installed store.Installed
-	trustFile string
-	digest    string
-}
-
-func loadReviewedWindowDarwin(ctx context.Context, expectedDigest string) (*reviewedWindowDarwin, error) {
+func reviewWindowDarwin(ctx context.Context, expectedDigest string) (*extguest.Reviewed, error) {
 	if runtime.GOOS != "darwin" {
 		return nil, plugin.ErrUnsupported
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	// Resolve approvals from the Cymonkey host's Ext home.
-	packageRoot, err := filepath.Abs(filepath.Join(home.Config(), "packages"))
-	if err != nil {
-		return nil, err
-	}
-	packages, err := store.NewWithLayout(packageRoot, store.Limits{}, storelayout.Ext())
-	if err != nil {
-		return nil, err
-	}
-	installed, err := packages.Load(windowDarwinPackageID)
-	if err != nil {
-		return nil, fmt.Errorf("load Ext window adapter: %w", err)
-	}
-	reviewedDigest, err := installed.Digest()
-	if err != nil {
-		return nil, fmt.Errorf("digest Ext window adapter: %w", err)
-	}
-	if expectedDigest != "" && reviewedDigest != expectedDigest {
-		return nil, fmt.Errorf("%w: the reviewed Ext window adapter changed during attachment", plugin.ErrDenied)
-	}
-	reviewed := &reviewedWindowDarwin{packages: packages, installed: installed, trustFile: filepath.Join(packageRoot, ".package-trust.json"), digest: reviewedDigest}
-	if err := reviewed.checkApproval(); err != nil {
-		return nil, err
-	}
-	return reviewed, nil
+	return extguest.Review(ctx, extguest.Selection{
+		Package:  windowDarwinPackageID,
+		Contract: windowDarwinGuestContract.ContractRef,
+		Protocol: windowDarwinProtocol,
+		Digest:   expectedDigest,
+		Check:    checkWindowDarwin,
+	})
 }
 
-func (p *reviewedWindowDarwin) checkApproval() error {
-	for _, scope := range []string{windowDarwinPackageScope, windowDarwinContractScope} {
-		state, err := pledge.TrustStateOf(p.trustFile, scope, windowDarwinPackageID, p.digest)
-		if err != nil {
-			return err
-		}
-		if state != trust.Trusted {
-			return fmt.Errorf("%w: review window_darwin and run ext package trust window_darwin", plugin.ErrDenied)
-		}
+func checkWindowDarwin(installed store.Installed) error {
+	descriptor := installed.Manifest.Descriptor
+	if descriptor.Identity.Version != windowDarwinPackageVersion || len(installed.Manifest.Requires) != 0 {
+		return fmt.Errorf("%w: unsupported Ext window adapter release", plugin.ErrUnsupported)
 	}
-	return nil
-}
-
-func (p *reviewedWindowDarwin) resolve(packages *store.Store) (store.Entrypoint, error) {
-	selection, err := packages.ResolveEntrypoint(windowDarwinPackageID, windowDarwinContractName, windowDarwinContractVersion, windowDarwinProtocol, p.digest)
-	if err != nil {
-		return store.Entrypoint{}, fmt.Errorf("resolve Ext window adapter: %w", err)
-	}
-	descriptor := selection.Package.Manifest.Descriptor
-	if descriptor.Identity.Version != windowDarwinPackageVersion || len(selection.Package.Manifest.Requires) != 0 {
-		return store.Entrypoint{}, fmt.Errorf("%w: unsupported Ext window adapter release", plugin.ErrUnsupported)
-	}
-	expected := plugin.Descriptor{
+	return plugin.MatchHandshake(plugin.Descriptor{
 		APIVersion: plugin.APIVersion,
 		Identity:   descriptor.Identity,
 		Contracts:  []plugin.Contract{windowDarwinGuestContract},
-	}
-	if err := plugin.MatchHandshake(expected, descriptor); err != nil {
-		return store.Entrypoint{}, fmt.Errorf("validate Ext window adapter contract: %w", err)
-	}
-	return selection, nil
+	}, descriptor)
 }
 
 // windowDarwinAvailable checks the installed package without launching its peer.
 func windowDarwinAvailable(ctx context.Context) bool {
-	reviewed, err := loadReviewedWindowDarwin(ctx, "")
-	if err != nil {
-		return false
-	}
-	if _, err := reviewed.resolve(reviewed.packages); err != nil {
+	reviewed, err := reviewWindowDarwin(ctx, "")
+	if err != nil || reviewed.Resolve() != nil {
 		return false
 	}
 	_, err = pledge.Default()
@@ -152,104 +89,21 @@ func windowDarwinAvailable(ctx context.Context) bool {
 }
 
 func openReviewedWindowDarwinGuest(ctx context.Context, expectedDigest string) (*extWindowDarwinGuest, error) {
-	reviewed, err := loadReviewedWindowDarwin(ctx, expectedDigest)
+	reviewed, err := reviewWindowDarwin(ctx, expectedDigest)
 	if err != nil {
 		return nil, err
 	}
-
-	// Start a verified private copy so a concurrent Ext install or upgrade cannot
-	// replace the executable between verification and process launch.
-	root, err := os.MkdirTemp("", "cymonkey-window-darwin-")
-	if err != nil {
-		return nil, err
-	}
-	var session *pledge.Session
-	defer func() {
-		if session == nil {
-			_ = os.RemoveAll(root)
-		}
-	}()
-	privateStore, err := store.NewWithLayout(root, store.Limits{}, storelayout.Ext())
-	if err != nil {
-		return nil, err
-	}
-	if _, err := privateStore.Install(reviewed.installed.Directory); err != nil {
-		return nil, fmt.Errorf("stage Ext window adapter: %w", err)
-	}
-	selection, err := reviewed.resolve(privateStore)
-	if err != nil {
-		return nil, err
-	}
-	descriptor := selection.Package.Manifest.Descriptor
-
-	lib, err := pledge.Default()
-	if err != nil {
-		return nil, err
-	}
-	session, err = lib.OpenProcess(ctx, descriptor, pledge.Launch{
-		Executable:  selection.Path,
-		Arguments:   []string{"run"},
-		Directory:   selection.Package.Directory,
-		Environment: []string{"PATH=/usr/bin:/bin"},
-	}, plugin.Options{
-		Verify: func(ctx context.Context, selected plugin.Descriptor) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if err := plugin.MatchHandshake(descriptor, selected); err != nil {
-				return err
-			}
-			if _, err := reviewed.resolve(reviewed.packages); err != nil {
-				return err
-			}
-			return reviewed.checkApproval()
-		},
-		Authorize: func(ctx context.Context, request plugin.Request) error {
-			if request.Contract != windowDarwinGuestContract.ContractRef {
-				return plugin.ErrDenied
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			// Closing only releases the selected-window handles. Keep cleanup
-			// available when an operator revokes the package's approval.
-			if request.Operation == "close" {
-				return nil
-			}
-			return reviewed.checkApproval()
-		},
+	guest, err := reviewed.Open(ctx, extguest.Launch{
 		Timeout: windowDarwinGuestTimeout,
+		// Closing only releases the selected-window handles.
+		AfterRevoke: []string{"close"},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("open Ext window adapter: %w", err)
+		return nil, err
 	}
-	return &extWindowDarwinGuest{session: session, root: root, reviewedDigest: reviewed.digest}, nil
+	return &extWindowDarwinGuest{Guest: guest, reviewedDigest: reviewed.Digest()}, nil
 }
-
-func (g *extWindowDarwinGuest) Done() <-chan struct{} { return g.session.Done() }
 
 func (g *extWindowDarwinGuest) OpenQueryGuest(ctx context.Context) (windowDarwinGuest, error) {
 	return openReviewedWindowDarwinGuest(ctx, g.reviewedDigest)
-}
-
-func (g *extWindowDarwinGuest) Call(ctx context.Context, operation string, request any, result any) error {
-	payload, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-	value, err := g.session.Call(ctx, windowDarwinGuestContract.ContractRef, operation, payload)
-	if err != nil || result == nil {
-		return err
-	}
-	return json.Unmarshal(value, result)
-}
-
-func (g *extWindowDarwinGuest) Close(ctx context.Context) error {
-	g.once.Do(func() {
-		if err := g.session.Close(ctx); err != nil {
-			g.closeErr = errors.Join(err, g.session.Abort())
-		}
-		g.closeErr = errors.Join(g.closeErr, os.RemoveAll(g.root))
-	})
-	return g.closeErr
 }

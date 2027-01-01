@@ -1,7 +1,8 @@
 import UIKit
 import ReplayKit
 import AVFoundation
-import CymonkeyIOSHelper
+import ExtAudio
+import ExtSystem
 
 @main final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
@@ -16,8 +17,8 @@ import CymonkeyIOSHelper
     private let endpoint = UITextField(), token = UITextField(), status = UILabel()
     private let audio = UISwitch(), microphone = UISwitch(), playback = UISwitch()
     private let mediaQueue = DispatchQueue(label: "Board reference playback")
-    private var output: DevicePlayback?
-    private var capture: DeviceCapture?
+    private var output: SystemAudioPlayback?
+    private var capture: SystemDeviceCapture?
     private var transport: DeviceTargetTransport?
     private var generation = UUID()
     private var busy = false
@@ -59,7 +60,7 @@ import CymonkeyIOSHelper
                 if approved.playback {
                     try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
                     try AVAudioSession.sharedInstance().setActive(true)
-                    output = try mediaQueue.sync { try DevicePlayback() }
+                    output = try mediaQueue.sync { try SystemAudioPlayback() }
                 }
                 let player = output; let queue = mediaQueue
                 let writer: ((Data) throws -> Void)? = player.map { value in { data in try queue.sync { try value.write(data) } } }
@@ -68,8 +69,8 @@ import CymonkeyIOSHelper
                     Task { @MainActor in if self?.generation == current { self?.stop() } }
                 }
                 transport = sink; sink.connect()
-                let source = DeviceCapture(sink: sink); capture = source
-                try await source.start(systemAudio: approved.audio, microphone: approved.microphone)
+                let source = SystemDeviceCapture(sink: sink); capture = source
+                try await source.start(systemAudio: approved.audio, microphone: approved.microphone, maxDuration: 3600)
                 if generation == current { status.text = "App capture active" }
             } catch { if generation == current { stop(); status.text = "Capture unavailable; check consent, grants and connection." } }
         }

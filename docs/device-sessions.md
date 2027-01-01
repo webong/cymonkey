@@ -209,5 +209,5 @@ primitives, desktop audio wiring and authenticated mobile target registration
 are implemented. Signed mobile host integration and live acceptance remain pending. See [platform implementation status](device-platforms.md) for
 exact coverage. Use the explicit `nativeAudio` provider for native Mac/Windows audio; the
 legacy `audio` provider still requires PulseAudio. See the platform guide for
-helper builds and source selection. See [mobile sessions](device-mobile-sessions.md)
+package installation and source selection. See [mobile sessions](device-mobile-sessions.md)
 for target registration, Opus and separately granted pointer controls.

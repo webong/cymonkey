@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"cymonkey/res/macos-helper/scripts/viewer-smoke"
 	"cymonkey/src/internal/engineprovider"
+	macoswindow "cymonkey/tests/macos-window"
 	"jangolova/displaykit/sdk"
 )
 
@@ -30,7 +30,7 @@ const scopedWriteAction = "ui.attribute.set"
 func TestPackagedMacOSWindow(t *testing.T) {
 	dir := os.Getenv("CYMONKEY_VIEWER_SMOKE_DIR")
 	if dir == "" {
-		t.Skip("requires a signed, disposable macOS fixture from run-viewer-smoke.sh")
+		t.Skip("requires a signed, disposable macOS fixture from tests/macos-window/run.sh")
 	}
 	t.Logf("Cymonkey host and display build architecture: %s", runtime.GOARCH)
 	installDisplayEngines(t, "cymonkey", "playwright")
@@ -48,7 +48,7 @@ func TestPackagedMacOSWindow(t *testing.T) {
 	defer service.Close(t.Context())
 	client := engineprovider.NewClient(server.URL, token)
 	checkExtWindowListing(t, client, true)
-	err = viewersmoke.RunExtWindow(dir, func(ctx context.Context, options json.RawMessage, actions []string) (viewersmoke.Attachment, error) {
+	err = macoswindow.RunExtWindow(dir, func(ctx context.Context, options json.RawMessage, actions []string) (macoswindow.Attachment, error) {
 		if err := checkInstalledWindowDiscovery(ctx, client, options); err != nil {
 			return nil, err
 		}

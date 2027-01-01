@@ -217,7 +217,7 @@ only compatible capabilities:
 | Domain and runtime | Drivers |
 | --- | --- |
 | `viewer` + `render` / `browser-dom` | CDP, WebDriver BiDi, Safari MCP, Cymonkey Browser Extension |
-| `viewer` / `macos-app` | Apple Events, Accessibility, caller-owned cooperative native helper |
+| `viewer` / `macos-app` | Apple Events, Accessibility, caller-owned cooperative app |
 | `render` / `threejs`, `godot`, `unity`, `unreal` | in-page runtime or authenticated Cymonkey WebSocket |
 | `player` / runtime-specific | only a runtime that advertises typed player capabilities |
 
@@ -226,36 +226,30 @@ Accessibility for UI observation. The merged description retains backend
 provenance for every capability. A command name discovered through Apple Events
 does not authorize an Accessibility mutation, and vice versa.
 
-## Native helper attachment
+## Cooperative app attachment
 
-`res/macos-helper` is the reference Swift binding. It uses AppKit's
-Apple Event descriptors and the `AXUIElement` APIs, but remains a process owned
-by the native target provider:
+An app can serve its own windows to Cymonkey over the cooperative protocol.
+Cymonkey ships no program for this; the owner writes the connection into the app
+with the [host-app skill](../.agents/skills/host-app/SKILL.md):
 
 1. Cymonkey creates an ephemeral loopback WebSocket control host and a random
    bearer token for a `macos-application` interaction instance.
 2. The authenticated initial connection response returns one-time caller-launch
    environment containing the control URL, token, and exact Cymonkey protocol.
-3. The target owner adds its helper configuration path, then launches its own
-   signed helper. Cymonkey never invokes the executable.
-4. The helper connects outward, and Cymonkey validates its `v1alpha2`
-   `viewer`/`macos-app` declaration plus every capability descriptor before
-   accepting actions.
+3. The target owner passes it to its own signed app. Cymonkey never invokes the
+   executable.
+4. The app connects outward, and Cymonkey validates its `viewer`/`macos-app`
+   declaration plus every capability descriptor before accepting actions.
 5. Disconnect closes the control host. It does not quit an application, revoke
-   TCC consent, or manage the helper's signing identity.
+   TCC consent, or manage the app's signing identity.
 
-The owner configuration maps semantic command names to fixed four-character
-Apple Event class/ID pairs and parameter schemas. The helper checks that the
-target application is already running, preventing command dispatch from being
-used as an application launcher. Accessibility searches enforce depth/result
-limits, and returned element IDs are valid only for the current process-backed
-surface attachment.
+An app that sends Apple Events maps semantic command names to fixed event codes
+and parameter types, and sends them through Ext's macOS SDK, which never launches
+the target. Missing Accessibility consent removes `ui.*` from the capabilities
+the app reports.
 
-Missing Accessibility consent removes `ui.*` from the negotiated capability
-set. Automation consent remains target/command-specific and is enforced by
-macOS when an allowlisted command is invoked. A target owner signs or embeds
-the helper using its own identity and entitlements; repository builds do not
-attempt ad-hoc or production signing.
+To operate a window of an app that has none of this, use the
+[Ext window driver](../src/board/display/README.md#ext-selected-window-viewer).
 
 ## Standard contract
 
@@ -272,5 +266,5 @@ lifetimes are `call`, `surface`, `attachment`, or `installation`.
    `browser-dom` runtime.
 4. Add a macOS capability mapper boundary for Apple Events and Accessibility.
 5. Add fake backends and shared conformance tests before binding native APIs.
-6. Implemented a caller-owned Swift macOS helper and authenticated reverse
-   attachment without adding target lifecycle ownership to Cymonkey.
+6. Implemented an authenticated reverse attachment for caller-owned macOS apps
+   without adding target lifecycle ownership to Cymonkey.
