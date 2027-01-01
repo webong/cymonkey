@@ -36,8 +36,8 @@ when connecting a target or handing off to a macOS/Windows app. To build that ap
 2. Call `cymonkey_display_connect` with a caller-owned target descriptor.
 3. For a native macOS/Windows target, return `callerLaunch.environment` only
    to the authorized target owner, who passes it to their own signed app. The
-   agent must not launch it. For a running Mac app with no such support, use
-   the `macos-ext-window` driver instead.
+   agent must not launch it. For a running app with no such support, use
+   the `macos-ext-window` or `windows-ext-window` driver instead.
 4. Call `cymonkey_display_call` with `hello`, `capabilities`, and
    `describe`.
 5. Use only capabilities advertised in the current response and surface IDs
@@ -57,7 +57,7 @@ agent—chooses the allowed bundle IDs or executable names. An agent works with 
   "method": "act",
   "params": {
     "name": "display.capture",
-    "input": {"surfaceId": "windows-viewer:4812-924182"}
+    "input": {"surfaceId": "windows-viewer:window:0123456789abcdef01234567"}
   }
 }
 ```

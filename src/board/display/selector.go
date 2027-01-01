@@ -30,8 +30,9 @@ var configuredBackends = []Backend{
 	processBackend{name: BackendBiDi, endpointProtocol: "webdriver-bidi"},
 	safariMCPBackend{},
 	macOSCooperativeBackend{},
-	macOSExtWindowBackend{},
+	extWindowBackend{macOSExtWindow},
 	windowsCooperativeBackend{},
+	extWindowBackend{windowsExtWindow},
 	enginePresentationBackend{},
 }
 

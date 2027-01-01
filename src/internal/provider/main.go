@@ -49,7 +49,7 @@ func usage(w io.Writer, invocation string) error {
 
 Commands:
   adapters                Discover display adapters and availability
-  windows                 List windows for a running macOS application
+  windows                 List windows of a running macOS or Windows application
   connect                 Attach one adapter to a caller-owned target
   serve                   Serve the authenticated display interaction API
   serve-tools             Serve display tools over stdio or HTTP`, invocation)

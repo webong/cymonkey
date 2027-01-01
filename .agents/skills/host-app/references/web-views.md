@@ -20,7 +20,8 @@ Call them on the UI thread, and close the attachment when the view goes away.
   with `DOCUMENT_START_SCRIPT`. Ask `supportsDocumentStartScripts()` first. There
   is no late fallback.
 - **Windows:** the workspace does not read `@match` and runs the source on every
-  page. Put the address check in the prepared source.
+  page. Wrap the reviewed source in a check of `location.origin` against the exact
+  approved HTTPS origins, each written as a JSON string.
 
 Query what the view supports (`scriptCapabilities`, `userscriptProfiles`) and tell
 the user when a script needs more. Do not run it at a different time instead.
@@ -31,6 +32,14 @@ Keep each script with its source, its SHA-256, the exact HTTPS sites it may run 
 and whether it is enabled. Ask again when the source or the sites change. Accept
 only scripts that declare `@grant none`; refuse ones that need `GM_*`, `@require`
 or `@resource`. Replacing the scripts changes later pages, not the one on screen.
+
+## Browser extensions in WebView2
+
+Create the environment with `AreBrowserExtensionsEnabled = true`. `WebView2Workspace`
+then lists, installs, enables, disables and removes unpacked extensions in the view's
+profile. Ask the user before each change, and name the extension and the profile. Keep
+the unpacked folder: WebView2 reads it from there. The extension stays in that profile
+until it is removed.
 
 ## Cookies
 

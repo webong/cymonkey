@@ -22,12 +22,12 @@ import (
 func windowsCommand(args []string, stdout io.Writer, registryFactory RegistryFactory) (result error) {
 	flags := flag.NewFlagSet("display windows", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	app := flags.String("app", "", "bundle ID of the running macOS application")
+	app := flags.String("app", "", "bundle ID of a running macOS application, or executable name of a Windows one")
 	var pid int64
 	flags.Func("pid", "process ID when more than one instance is running", func(value string) error {
 		parsed, err := strconv.ParseInt(value, 10, 32)
 		if err != nil || parsed <= 0 {
-			return errors.New("must be a positive macOS process ID")
+			return errors.New("must be a positive process ID")
 		}
 		pid = parsed
 		return nil
@@ -38,9 +38,13 @@ func windowsCommand(args []string, stdout io.Writer, registryFactory RegistryFac
 	if flags.NArg() != 0 {
 		return errors.New("display windows accepts flags only")
 	}
-	bundleID := strings.TrimSpace(*app)
-	if bundleID == "" {
-		return errors.New("display windows requires --app <bundle-id>")
+	name := strings.TrimSpace(*app)
+	if name == "" {
+		return errors.New("display windows requires --app <bundle-id or executable.exe>")
+	}
+	system, driver, targetKind, appKey, policyKey := "macOS", "macos-ext-window", "macos-application", "bundleId", "allowedBundleIds"
+	if strings.HasSuffix(strings.ToLower(name), ".exe") {
+		system, driver, targetKind, appKey, policyKey = "Windows", "windows-ext-window", "windows-application", "executable", "allowedExecutableNames"
 	}
 
 	registry, err := registryFrom(registryFactory)
@@ -51,15 +55,15 @@ func windowsCommand(args []string, stdout io.Writer, registryFactory RegistryFac
 	if !ok {
 		return errors.New("display adapter \"cymonkey\" is not registered")
 	}
-	selection := struct {
-		BundleID  string `json:"bundleId"`
-		ProcessID int64  `json:"processId,omitempty"`
-	}{BundleID: bundleID, ProcessID: pid}
+	selection := map[string]any{appKey: name}
+	if pid != 0 {
+		selection["processId"] = pid
+	}
 	options, err := json.Marshal(map[string]any{
 		"domain": "viewer",
-		"driver": "macos-ext-window",
+		"driver": driver,
 		"native": map[string]any{"windowDiscovery": selection},
-		"policy": map[string]any{"allowedBundleIds": []string{bundleID}},
+		"policy": map[string]any{policyKey: []string{name}},
 	})
 	if err != nil {
 		return err
@@ -69,27 +73,27 @@ func windowsCommand(args []string, stdout io.Writer, registryFactory RegistryFac
 	ctx, cancel := context.WithTimeout(interrupt, 30*time.Second)
 	defer cancel()
 	instance, err := adapter.Connect(ctx, manifest.EngineSpec{Adapter: "cymonkey", Options: options},
-		orchestrator.EngineTarget{Kind: "macos-application"})
+		orchestrator.EngineTarget{Kind: targetKind})
 	if err != nil {
-		return fmt.Errorf("connect for macOS window discovery: %w", err)
+		return fmt.Errorf("connect for %s window discovery: %w", system, err)
 	}
 	if instance == nil {
-		return errors.New("display adapter returned no macOS window discovery session")
+		return fmt.Errorf("display adapter returned no %s window discovery session", system)
 	}
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := instance.Disconnect(ctx); err != nil {
-			result = errors.Join(result, fmt.Errorf("disconnect macOS window discovery: %w", err))
+			result = errors.Join(result, fmt.Errorf("disconnect %s window discovery: %w", system, err))
 		}
 	}()
 	caller, ok := instance.(sdk.Caller)
 	if !ok {
-		return errors.New("display adapter does not support macOS window discovery calls")
+		return fmt.Errorf("display adapter does not support %s window discovery calls", system)
 	}
 	description, err := caller.Call(ctx, sdk.MethodDescribe, json.RawMessage(`{}`))
 	if err != nil {
-		return fmt.Errorf("describe macOS windows: %w", err)
+		return fmt.Errorf("describe %s windows: %w", system, err)
 	}
 	if !json.Valid(description) {
 		return errors.New("display adapter returned invalid window discovery JSON")

@@ -322,14 +322,16 @@ cymy display adapters
 cymy display adapters --json
 ```
 
-On macOS, list an approved running application's windows through the installed
-Ext adapter:
+List an approved running application's windows through the installed Ext package,
+by bundle ID on macOS and by executable name on Windows:
 
 ```sh
 cymy display windows --app com.example.App
+cymy display windows --app notepad.exe
 ```
 
-Use `--pid` to distinguish multiple running instances of the same application.
+Use `--pid` to choose one of several running instances. On Windows the list
+otherwise covers them all.
 The command returns the exact window and surface IDs for a separate attachment.
 See [local window setup](../src/board/display/README.md#ext-selected-window-viewer).
 

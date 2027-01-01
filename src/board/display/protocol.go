@@ -28,6 +28,7 @@ const (
 	BackendMacOSCooperative   BackendName = "macos-cooperative"
 	BackendMacOSExtWindow     BackendName = "macos-ext-window"
 	BackendWindowsCooperative BackendName = "windows-cooperative"
+	BackendWindowsExtWindow   BackendName = "windows-ext-window"
 )
 
 type SupportMode string

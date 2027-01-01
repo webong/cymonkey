@@ -4,10 +4,6 @@ Cymonkey supplies contracts and packages for browser augmentations. A
 consuming extension or application chooses the packages it reviews, includes
 their assets in its own build, declares browser permissions, and owns its UI.
 
-| Library | Role |
-| --- | --- |
-| [`res/windows-helper`](../res/windows-helper/README.md) | Go desktop helper plus a .NET WebView2 library for approved document scripts and unpacked extension management in an app-owned profile. |
-
 An extension takes its browser mechanisms from Ext's `ext-web`. The host-app skill's
 [browser extension guide](../.agents/skills/host-app/references/browser-extensions.md)
 says what the extension writes itself: approval, mounting a package and the control

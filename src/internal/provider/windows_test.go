@@ -121,3 +121,22 @@ func TestDisplayWindowsValidatesFlagsBeforeOpeningAdapter(t *testing.T) {
 		}
 	}
 }
+
+func TestDisplayWindowsOfAWindowsProgram(t *testing.T) {
+	registry := orchestrator.NewRegistry()
+	refused := errors.New("not on this computer")
+	if err := registry.RegisterEngine("cymonkey", windowDiscoveryAdapterFunc(func(_ context.Context, spec manifest.EngineSpec, target orchestrator.EngineTarget) (orchestrator.EngineInstance, error) {
+		const want = `{"domain":"viewer","driver":"windows-ext-window","native":{"windowDiscovery":{"executable":"Notepad.exe","processId":17}},"policy":{"allowedExecutableNames":["Notepad.exe"]}}`
+		if target.Kind != "windows-application" || string(spec.Options) != want {
+			t.Fatalf("unexpected discovery connection: target=%+v options=%s", target, spec.Options)
+		}
+		return nil, refused
+	})); err != nil {
+		t.Fatal(err)
+	}
+	err := Run("cymy display", []string{"windows", "--app", "Notepad.exe", "--pid", "17"}, io.Discard, io.Discard,
+		func() (*orchestrator.Registry, error) { return registry, nil })
+	if !errors.Is(err, refused) {
+		t.Fatal(err)
+	}
+}

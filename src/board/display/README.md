@@ -66,7 +66,9 @@ See the [SDK guide](sdk/README.md).
 
 ## Ext selected-window viewer
 
-On macOS, install `window_darwin` version `1.0.0` through Ext and trust the
+### macOS
+
+Install `window_darwin` version `1.0.0` through Ext and trust the
 reviewed package. An ad hoc build can be used on the local Mac.
 
 ```sh
@@ -99,6 +101,46 @@ replacement. The cooperative driver remains the default.
 
 The [Ext session guide](https://github.com/webong/ext/blob/ext-macos-v0.5.0/src/ctx/system/capture/surface/session.md#attach-and-use)
 describes the adapter contract.
+
+### Windows
+
+Install `system.surface.windows` version `1.3.0` or later through Ext and trust the
+reviewed package. Run Cymonkey in the desktop session that shows the window.
+
+```sh
+cymy display windows --app notepad.exe
+```
+
+The command lists the windows of every running process of that executable, each with
+its process ID, exact ID and bounds.
+
+To attach, use `driver: "windows-ext-window"` with a target of kind
+`windows-application`:
+
+```json
+{
+  "driver": "windows-ext-window",
+  "native": {"window": {"processId": 4812, "windowId": "window:0123456789abcdef01234567"}},
+  "policy": {
+    "allowedExecutableNames": ["notepad.exe"],
+    "allowedViewerSurfaces": ["windows-viewer:window:0123456789abcdef01234567"]
+  }
+}
+```
+
+Names match without case. They say which file a program runs from, not who signed it.
+The engine listing reports `target.windows-ext-window` once the package is installed
+and trusted.
+
+Every input action takes the `captureId` of the latest `display.capture`, which lasts
+15 seconds, and pointer coordinates are pixels in that capture. `pointer.scroll` takes
+`deltaY` in wheel steps, up when positive. `keyboard.press` takes `enter`, `tab`,
+`escape`, `space`, `left`, `up`, `right`, `down`, `backspace` or `delete`, without
+modifiers. `keyboard.type` takes up to 4096 characters, and events don't record them.
+`display.describe` says in `focused` whether the window is in front, and
+`window.activate` asks Windows to put it there. Use `policy.allowedCapabilities` to
+leave out actions such as `keyboard.press`. See the
+[limits](../../../docs/viewer-runtimes.md#windows-mapping).
 
 ## Fresh UI observations
 

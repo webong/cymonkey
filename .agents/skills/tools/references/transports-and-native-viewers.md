@@ -77,10 +77,10 @@ The direct `cymy display connect` command is intentionally excluded from
 this flow: it holds an attachment only for its own process lifetime and its
 terminal output does not include `callerLaunch`. Use display HTTP or MCP.
 
-Cymonkey ships no macOS app for this. The `host-app` skill describes how an owner
-adds it. The Windows helper (`res/windows-helper`) also reads an absolute
-`CYMONKEY_CONFIG` path, whose `allowedExecutableNames` and viewer policy set its
-scope.
+Cymonkey ships no app for this. The `host-app` skill describes how an owner
+adds it. To operate one window of an app without such support, use the
+`macos-ext-window` or `windows-ext-window` driver, which needs no handoff. See the
+[window setup](../../../../src/board/display/README.md#ext-selected-window-viewer).
 
 Until the app connects, the attachment is waiting. Do not retry arbitrary
 actions; wait for owner confirmation, then call `hello`, `capabilities`, and

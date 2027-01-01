@@ -66,8 +66,10 @@ func (a Adapter) inspectEngine(ctx context.Context, includeExtWindow bool) sdk.E
 		"app.command.describe", "app.command.invoke", "app.command.list",
 		"target.macos-cooperative", "target.windows-cooperative", "ui.action.invoke", "ui.attribute.set", "ui.query",
 	)
-	if includeExtWindow && windowDarwinAvailable(ctx) {
-		capabilities = append(capabilities, windowDarwinTargetCapability)
+	for _, platform := range extWindowPlatforms {
+		if includeExtWindow && platform.available(ctx) {
+			capabilities = append(capabilities, platform.targetCapability)
+		}
 	}
 	capabilities = stableStrings(capabilities)
 	if _, err := exec.LookPath("node"); err != nil {

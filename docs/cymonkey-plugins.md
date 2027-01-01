@@ -115,7 +115,7 @@ name an endpoint but never supply its credentials. The engine keeps the
 connection headers it was sent so it can reach the target, and the redaction
 list never leaves the host.
 
-The package serves cooperative targets (macOS and Windows helpers, which connect
+The package serves cooperative targets (macOS and Windows apps, which connect
 back to the engine with the launch variables it returns) and browser and CDP
 targets through a Node worker; the host passes it the worker script path when it
 launches it. The Safari bridge is a separate Ext package, `safari-mcp`, and is

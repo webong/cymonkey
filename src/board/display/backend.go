@@ -32,14 +32,17 @@ type NativeWindowOptions struct {
 
 // NativeWindowDiscoveryOptions lists windows of one approved running application.
 type NativeWindowDiscoveryOptions struct {
-	BundleID  string `json:"bundleId"`
-	ProcessID int    `json:"processId,omitempty"`
+	BundleID   string `json:"bundleId,omitempty"`   // macOS
+	Executable string `json:"executable,omitempty"` // Windows
+	ProcessID  int    `json:"processId,omitempty"`
 }
 
 type PolicyLimits struct {
 	AllowedCapabilities []string `json:"allowedCapabilities,omitempty"`
 	AllowedOrigins      []string `json:"allowedOrigins,omitempty"`
 	AllowedBundleIDs    []string `json:"allowedBundleIds,omitempty"`
+	// Windows applications are allowed by file name, such as notepad.exe.
+	AllowedExecutableNames []string `json:"allowedExecutableNames,omitempty"`
 	// Clipboard and captured viewer targets have independent explicit grants.
 	AllowedClipboardResources []string `json:"allowedClipboardResources,omitempty"`
 	AllowedViewerSurfaces     []string `json:"allowedViewerSurfaces,omitempty"`

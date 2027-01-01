@@ -7,7 +7,7 @@ window.
 
 | Runtime | Purpose | Native drivers |
 | --- | --- | --- |
-| `macos-app` / `windows-app` | Understand and operate an explicitly allowlisted application. | macOS Apple Events and Accessibility; Windows UI Automation and Win32 window APIs. |
+| `macos-app` / `windows-app` | Understand and operate an explicitly allowlisted application. | macOS Apple Events and Accessibility; on Windows, what the app itself reports. |
 | `macos-viewer` / `windows-viewer` | Observe pixels and inject bounded pointer or keyboard input into an explicitly selected display or window. | macOS ScreenCaptureKit/Core Graphics and Accessibility; Windows Graphics Capture/GDI and `SendInput`. |
 
 Both are **viewer** runtimes. `render` remains the domain for a document,
@@ -17,7 +17,7 @@ does not turn an arbitrary desktop application into a render runtime.
 
 ## Attachment model
 
-The default macOS driver, `macos-cooperative`, and the Windows helper use a
+The default drivers, `macos-cooperative` and `windows-cooperative`, use a
 cooperative attachment.
 
 ```text
@@ -25,7 +25,7 @@ caller-owned desktop application or display
              |
              | user consent and target selection
              v
-the owner's signed app (macOS) or helper (Windows)
+the owner's signed app
              |
              | authenticated, outbound local WebSocket
              v
@@ -99,45 +99,42 @@ the approval and action events through Cymonkey's HTTP API.
 
 ## Windows mapping
 
-`res/windows-helper` holds the reference Windows helper's .NET parts and its documentation; the Go helper itself is `src/windowshelper`. It is a
-per-user desktop application/helper, not a service: Windows services cannot
-reliably or safely interact with the user's interactive desktop. It maps:
+### Cooperative app
 
-- allowlisted top-level-window discovery and activation through Win32;
-- bounded UI Automation queries/actions when a future owner-installed UIA
-  mapper is enabled; the reference helper deliberately does not claim `ui.*`
-  merely because a process has Win32 child windows;
-- bounded capture of the explicitly selected window through ext; and
-- window-local pointer and keyboard operations through ext, which rejects
-  stale geometry, changes in focus, and unsafe pointer targets.
+An app's owner can connect it to the cooperative protocol, as on macOS. Cymonkey
+ships no such app.
 
-Cymonkey owns the allowlist, capability decisions, and events. The Go viewer
-uses the selected-window mode of the co-installed media executable, never its
-separate Board display-wide pointer mode.
+### Already-running window through Ext
 
-It must reject secure desktop surfaces (for example UAC credential prompts),
-session-zero targets, protected-content capture failures, cross-integrity
-targets that Windows refuses to automate, and arbitrary `SendMessage`,
-PowerShell, command-shell, process-launch, or raw UI Automation passthrough.
+Select `windows-ext-window` to attach to one approved, already-running window
+through the installed and trusted Ext `system.surface.windows` package, 1.3.0 or
+later. Run Cymonkey as the signed-in user in the desktop session that shows the
+window: a Windows service can't reach it. Cymonkey checks the executable's name and
+the exact viewer surface, then opens a new Ext guest for that attachment. See the
+[selected-window configuration](../src/board/display/README.md#windows).
 
-The Windows helper's outbound control channel follows the same launch material
-as macOS:
+The attachment captures the window, and moves, clicks, drags, scrolls, types and
+presses keys in it. Ext sends the input to the selected window or its own controls,
+never to whichever window has the focus. That sets its limits:
 
-- `CYMONKEY_CONTROL_URL`
-- `CYMONKEY_CONTROL_TOKEN`
-- `CYMONKEY_PROTOCOL=cymonkey/v1alpha1`
-- `CYMONKEY_CONFIG`
-
-Plaintext `ws://` is accepted only for loopback. A production distributed
-helper is signed by its owner; unsigned builds are for local development only.
+- The window must be in front. `window.activate` asks Windows for that. Windows can
+  refuse, and then the person has to choose the window.
+- Keys with modifiers, such as Ctrl+S, are refused.
+- The cursor and the state of the keys don't change, so a program that reads those
+  doesn't see the input.
+- A window that moves or changes size ends the attachment. List the windows again
+  and approve the new surface.
+- Windows of elevated programs, the secure desktop and protected content are refused.
+  Nothing falls back to a wider scope.
+- The `ui.*` operations aren't available.
 
 ## Relationship to remote viewers
 
 VNC, WebRTC, RDP, and VM display relays are external *viewer transports*.
 They remain caller-owned and are attached through `display-interaction` only
 when it has a real transport implementation. The old in-memory reference
-transport is a test fixture, not a usable production viewer. Native macOS and
-Windows helpers are local viewer runtimes; neither pretends to be VNC or
+transport is a test fixture, not a usable production viewer. The macOS and
+Windows window drivers are local viewer runtimes; neither pretends to be VNC or
 WebRTC.
 
 ## Conformance requirements
